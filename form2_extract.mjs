@@ -1002,9 +1002,237 @@ function extractNextInspectionDate(pages) {
 }
 
 
+
+/**
+ * Checked checkbox items (☑) and photo-page captions from Form 2 PDFs.
+ * JasperReports Form 2 emits Unicode ☑ / ☐ in the text layer (not AcroForm widgets).
+ * Photo captions sit on Attached Information pages (bottom-left text until Declaration).
+ */
+
+const CHECKED_MARKS = new Set(['☑', '✔', '✓']);
+const UNCHECKED_MARKS = new Set(['☐', '⬜', '◻', '⚪', '○']);
+
+const CHECKED_SECTION_PATTERNS = [
+  { re: /Tree Status|樹木類別/i, name: 'Tree Status 樹木類別' },
+  { re: /Location Type|地點類別/i, name: 'Location Type 地點類別' },
+  { re: /Site Conditions|場地狀況/i, name: 'Site Conditions 場地狀況' },
+  { re: /Site changes|場地改變/i, name: 'Site changes 場地改變' },
+  { re: /Soil conditions|土壤情況/i, name: 'Soil conditions 土壤情況' },
+  { re: /Pruning History|修剪歷史/i, name: 'Pruning History 修剪歷史' },
+  { re: /Branch Conditions|樹枝狀況/i, name: 'Branch Conditions 樹枝狀況' },
+  { re: /Trunk Conditions|主幹狀況/i, name: 'Trunk Conditions 主幹狀況' },
+  { re: /Root Conditions|根部狀況/i, name: 'Root Conditions 根部狀況' },
+  { re: /Other observations|其他觀察/i, name: 'Other observations 其他觀察' },
+  { re: /Inspection limitations|檢查限制/i, name: 'Inspection limitations 檢查限制' },
+];
+
+function isCheckboxMark(str) {
+  const s = String(str || '').trim();
+  return CHECKED_MARKS.has(s) || UNCHECKED_MARKS.has(s);
+}
+
+function isCheckedMark(str) {
+  return CHECKED_MARKS.has(String(str || '').trim());
+}
+
+function collapseLabelWs(value) {
+  return String(value ?? '').replace(/\s+/g, ' ').trim();
+}
+
+function findCheckedSectionHeaders(items) {
+  const headers = [];
+  for (const it of items || []) {
+    const s = collapseLabelWs(it.str);
+    for (const pat of CHECKED_SECTION_PATTERNS) {
+      if (pat.re.test(s)) {
+        headers.push({ x: it.x, y: it.y, name: pat.name, raw: s });
+        break;
+      }
+    }
+  }
+  return headers;
+}
+
+function labelForCheckedBox(items, boxes, box) {
+  const sameBand = boxes
+    .filter((b) => b !== box && Math.abs(b.y - box.y) < 10 && b.x > box.x + 2)
+    .sort((a, b) => a.x - b.x);
+  const rightLimit = sameBand.length ? sameBand[0].x - 2 : box.x + 300;
+
+  const closerToThis = (it) => {
+    const d = Math.abs(it.y - box.y);
+    for (const b of boxes) {
+      if (b === box) continue;
+      if (Math.abs(it.y - b.y) + 0.05 < d && it.x > b.x - 5 && it.x < b.x + 280) return false;
+    }
+    return true;
+  };
+
+  const enParts = items
+    .filter((it) =>
+      !isCheckboxMark(it.str) &&
+      it.x > box.x + 2 &&
+      it.x < rightLimit &&
+      Math.abs(it.y - box.y) <= 5 &&
+      closerToThis(it)
+    )
+    .sort((a, b) => a.x - b.x);
+
+  const enLeft = enParts[0]?.x ?? box.x + 8;
+  const enRight = enParts.length ? Math.max(...enParts.map((p) => p.x + (p.w || 0))) : rightLimit;
+
+  const zhParts = items
+    .filter((it) =>
+      !isCheckboxMark(it.str) &&
+      it.x > box.x + 2 &&
+      it.x < rightLimit &&
+      it.x <= enRight + 40 &&
+      it.x >= enLeft - 8 &&
+      box.y - it.y > 2.5 &&
+      box.y - it.y <= 11 &&
+      closerToThis(it)
+    )
+    .sort((a, b) => a.x - b.x);
+
+  const en = collapseLabelWs(enParts.map((p) => p.str).join(' '));
+  const zh = collapseLabelWs(zhParts.map((p) => p.str).join(' '));
+  if (en && zh) {
+    // Avoid duplicating already-bilingual single-line labels
+    if (en.includes(zh) || zh.includes(en)) return en.length >= zh.length ? en : zh;
+    // If English line already ends with the Chinese text, keep English only
+    if (en.endsWith(zh)) return en;
+    return collapseLabelWs(`${en} ${zh}`);
+  }
+  return en || zh;
+}
+
+function assignSectionToBox(box, headersOnPage, currentSection) {
+  // Prefer the nearest header above. Options can sit a few points above their
+  // title (e.g. Pruning History) — only then take a closer header just below.
+  const above = headersOnPage
+    .filter((h) => h.y >= box.y - 2)
+    .sort((a, b) => (a.y - box.y) - (b.y - box.y));
+  const below = headersOnPage
+    .filter((h) => h.y < box.y - 2 && box.y - h.y <= 28)
+    .sort((a, b) => (box.y - a.y) - (box.y - b.y));
+  if (below.length && (!above.length || (box.y - below[0].y) < (above[0].y - box.y))) {
+    return below[0].name;
+  }
+  if (above.length) return above[0].name;
+  return currentSection || '';
+}
+
+/**
+ * Extract every checked (ticked) checkbox item from Form 2 pages.
+ * @returns {Array<{page:number, section:string, label:string, x:number, y:number}>}
+ */
+export function extractCheckedItemsFromPages(pages) {
+  const results = [];
+  let currentSection = '';
+  for (const p of pages || []) {
+    const items = p.items || [];
+    const headers = findCheckedSectionHeaders(items);
+    // Advance currentSection for headers in reading order before boxes
+    const boxes = items.filter((it) => isCheckboxMark(it.str));
+    const checked = boxes.filter((it) => isCheckedMark(it.str));
+    // Reading order: y desc, x asc
+    const events = [
+      ...headers.map((h) => ({ kind: 'header', y: h.y, x: h.x, header: h })),
+      ...checked.map((b) => ({ kind: 'box', y: b.y, x: b.x, box: b })),
+    ].sort((a, b) => b.y - a.y || a.x - b.x);
+
+    for (const ev of events) {
+      if (ev.kind === 'header') {
+        currentSection = ev.header.name;
+        continue;
+      }
+      const section = assignSectionToBox(ev.box, headers, currentSection);
+      if (section) currentSection = section;
+      const label = labelForCheckedBox(items, boxes, ev.box);
+      if (!label) continue;
+      results.push({
+        page: p.page,
+        section: section || '',
+        label,
+        x: ev.box.x,
+        y: ev.box.y,
+      });
+    }
+  }
+  return results;
+}
+
+function isPhotoFooter(str) {
+  return /^A4-\d+$/i.test(String(str || '').trim());
+}
+
+function isAttachedInfoMarker(str) {
+  const s = String(str || '');
+  return /Attached Information/i.test(s) || /附夾資料/.test(s);
+}
+
+function isDeclarationMarker(str) {
+  const s = String(str || '').trim();
+  return /^Declaration\b/i.test(s) || s === '聲明';
+}
+
+/**
+ * Extract photo / attachment captions from Attached Information pages.
+ * One entry per caption text item, in page order then top-to-bottom.
+ * @returns {Array<{page:number, index:number, caption:string}>}
+ */
+export function extractPhotoCaptionsFromPages(pages) {
+  const list = pages || [];
+  let start = null;
+  let end = null;
+  for (const p of list) {
+    if (start == null && (p.items || []).some((it) => isAttachedInfoMarker(it.str))) start = p.page;
+    if ((p.items || []).some((it) => isDeclarationMarker(it.str))) {
+      end = p.page;
+      break;
+    }
+  }
+  if (start == null) return [];
+  const last = end != null ? end - 1 : list[list.length - 1]?.page;
+  const captions = [];
+  let index = 0;
+  for (const p of list) {
+    if (p.page < start || p.page > last) continue;
+    const texts = (p.items || [])
+      .filter((it) => {
+        const s = collapseLabelWs(it.str);
+        if (!s) return false;
+        if (isPhotoFooter(s)) return false;
+        if (isAttachedInfoMarker(s)) return false;
+        if (isDeclarationMarker(s)) return false;
+        if (isCheckboxMark(s)) return false;
+        return true;
+      })
+      .sort((a, b) => b.y - a.y || a.x - b.x);
+    for (const it of texts) {
+      index += 1;
+      captions.push({
+        page: p.page,
+        index,
+        caption: collapseLabelWs(it.str),
+      });
+    }
+  }
+  return captions;
+}
+
+/** Combined helper for the 「已勾選項目＋相片說明」 tab. */
+export function extractCheckedItemsAndPhotoCaptions(pages) {
+  return {
+    checkedItems: extractCheckedItemsFromPages(pages),
+    photoCaptions: extractPhotoCaptionsFromPages(pages),
+  };
+}
+
 /**
  * Browser / Node helper: read first page items via an already-configured pdfjsLib.
- * Also reads later pages for Target Assessment / Risk / Mitigation / Notes.
+ * Also reads later pages for Target Assessment / Risk / Mitigation / Notes,
+ * checked checkbox items, and photo-page captions.
  */
 export async function extractForm2Metrics(pdfjsLib, data, filename = '') {
   const pdf = await pdfjsLib.getDocument({ data }).promise;
@@ -1017,12 +1245,13 @@ export async function extractForm2Metrics(pdfjsLib, data, filename = '') {
   const first = pages[0]?.items || [];
   const metrics = extractMetricsFromItems(first, filename);
   const assessment = extractTargetAssessmentSummary(pages);
+  const checkedAndPhotos = extractCheckedItemsAndPhotoCaptions(pages);
   // Keep a multi-page flat string for callers that still need raw text elsewhere
   let fullText = (metrics.flat || '') + '\n';
   for (let i = 1; i < pages.length; i++) {
     fullText += pages[i].items.map((it) => it.str).join(' ') + '\n';
   }
-  return { ...metrics, ...assessment, text: fullText, pageCount: pdf.numPages };
+  return { ...metrics, ...assessment, ...checkedAndPhotos, text: fullText, pageCount: pdf.numPages };
 }
 
 /** Same person may complete at most this many Form 2s per inspection date. */

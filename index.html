@@ -104,6 +104,7 @@
       <button type="button" class="tab-btn" data-panel="panel-full" role="tab" aria-selected="false">兩份 Form 2 對比</button>
       <button type="button" class="tab-btn" data-panel="panel-interval" role="tab" aria-selected="false">巡查時間間隔</button>
       <button type="button" class="tab-btn" data-panel="panel-assessment" role="tab" aria-selected="false">目標物／風險摘要</button>
+      <button type="button" class="tab-btn" data-panel="panel-checked" role="tab" aria-selected="false">已勾選項目＋相片說明</button>
     </div>
   </div>
 </div>
@@ -236,6 +237,29 @@
     <div id="taResultContent"></div>
   </div>
 
+  <!-- ========== PANEL 5: Checked items + photo captions ========== -->
+  <div class="panel" id="panel-checked" role="tabpanel">
+    <h2 class="panel-title">已勾選項目＋相片說明</h2>
+    <div class="subtitle">從每份 Form 2 抽出所有已勾選（☑）的項目（按章節分組），以及附夾資料／相片頁的說明文字，可批次檢視並匯出 Excel（.xlsx）。</div>
+
+    <div class="upload-area" id="ckDropZone">
+      <div style="font-size: 2rem; margin-bottom: 8px;">☑️</div>
+      <strong>拖放或點擊選擇多個 Form 2 PDF</strong>
+      <input type="file" id="ckFileInput" accept=".pdf" multiple>
+    </div>
+
+    <div class="controls">
+      <button class="primary" id="ckProcessBtn" disabled>開始分析</button>
+      <button id="ckExportBtn" disabled>匯出 Excel</button>
+      <button id="ckClearBtn">清除全部</button>
+      <span class="status" id="ckStatus">尚未選擇檔案</span>
+    </div>
+
+    <div class="file-list" id="ckFileList"></div>
+
+    <div id="ckResultContent"></div>
+  </div>
+
 </div>
 
 <footer>
@@ -250,6 +274,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs
 import { extractForm2Metrics, normalizeTriageColour, normalizeSpeciesForCompare, isExcelSpeciesHeader, extractTreeSpeciesFromFlatText, speciesScientificNamesMatch, summarizeDailyOfficerCounts, isOverLimitRecord, renderDailyQuotaSummaryHtml, dailyQuotaExportRows, sortForm2Records } from './form2_extract.mjs';
 import { buildTargetAssessmentDocx, TARGET_ASSESSMENT_DOCX_FILENAME } from './form2_docx.mjs';
 import { buildTargetAssessmentWorkbookData, TARGET_ASSESSMENT_XLSX_FILENAME } from './form2_xlsx.mjs';
+import { buildCheckedItemsWorkbookData, CHECKED_ITEMS_XLSX_FILENAME } from './form2_checked_xlsx.mjs';
 
 
 function escapeHtml(str) {
@@ -1383,6 +1408,187 @@ taExportXlsxBtn.addEventListener('click', () => {
     XLSX.utils.book_append_sheet(wb, ws, sheet.name);
   }
   XLSX.writeFile(wb, data.filename || TARGET_ASSESSMENT_XLSX_FILENAME);
+});
+
+/* ============================================================
+   PANEL 5 — Checked items + photo captions + Excel export
+   ============================================================ */
+const ckDropZone = document.getElementById('ckDropZone');
+const ckFileInput = document.getElementById('ckFileInput');
+const ckFileList = document.getElementById('ckFileList');
+const ckProcessBtn = document.getElementById('ckProcessBtn');
+const ckExportBtn = document.getElementById('ckExportBtn');
+const ckClearBtn = document.getElementById('ckClearBtn');
+const ckStatus = document.getElementById('ckStatus');
+const ckResultContent = document.getElementById('ckResultContent');
+
+let ckFiles = [];
+let ckResults = [];
+
+ckDropZone.addEventListener('click', () => ckFileInput.click());
+ckDropZone.addEventListener('dragover', e => { e.preventDefault(); ckDropZone.classList.add('dragover'); });
+ckDropZone.addEventListener('dragleave', () => ckDropZone.classList.remove('dragover'));
+ckDropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  ckDropZone.classList.remove('dragover');
+  ckHandleFiles(e.dataTransfer.files);
+});
+ckFileInput.addEventListener('change', () => ckHandleFiles(ckFileInput.files));
+
+function ckHandleFiles(fileListObj) {
+  for (const f of fileListObj) {
+    if (f.type === 'application/pdf' && !ckFiles.some(x => x.name === f.name && x.size === f.size)) {
+      ckFiles.push(f);
+    }
+  }
+  ckRenderFileList();
+  ckProcessBtn.disabled = ckFiles.length === 0;
+  ckStatus.textContent = `已選擇 ${ckFiles.length} 個 PDF`;
+}
+
+function ckRenderFileList() {
+  ckFileList.innerHTML = ckFiles.map((f, i) => `
+    <div class="file-chip">${i+1}. ${escapeHtml(f.name)} <button type="button" data-idx="${i}" class="ck-remove">×</button></div>
+  `).join('');
+  ckFileList.querySelectorAll('.ck-remove').forEach(btn => {
+    btn.addEventListener('click', () => {
+      ckFiles.splice(Number(btn.dataset.idx), 1);
+      ckRenderFileList();
+      ckProcessBtn.disabled = ckFiles.length === 0;
+      ckStatus.textContent = `已選擇 ${ckFiles.length} 個 PDF`;
+    });
+  });
+}
+
+ckClearBtn.addEventListener('click', () => {
+  ckFiles = []; ckResults = [];
+  ckFileInput.value = '';
+  ckRenderFileList();
+  ckProcessBtn.disabled = true;
+  ckExportBtn.disabled = true;
+  ckStatus.textContent = '尚未選擇檔案';
+  ckResultContent.innerHTML = '';
+});
+
+ckProcessBtn.addEventListener('click', async () => {
+  if (!ckFiles.length) return;
+  ckProcessBtn.disabled = true;
+  ckExportBtn.disabled = true;
+  ckStatus.textContent = '分析中...';
+  ckResults = [];
+  ckResultContent.innerHTML = '<div class="loading">正在提取已勾選項目同相片說明...</div>';
+
+  for (let i = 0; i < ckFiles.length; i++) {
+    const file = ckFiles[i];
+    ckStatus.textContent = `分析中 ${i+1}/${ckFiles.length}：${file.name}`;
+    try {
+      const metrics = await extractForm2Metrics(pdfjsLib, await file.arrayBuffer(), file.name);
+      ckResults.push({ ...metrics, filename: file.name, error: null });
+    } catch (err) {
+      ckResults.push({ filename: file.name, error: err.message, checkedItems: [], photoCaptions: [] });
+    }
+  }
+
+  ckResults = sortForm2Records(ckResults);
+  ckRenderResults();
+  ckStatus.textContent = `完成：${ckResults.length} 份 Form 2`;
+  ckProcessBtn.disabled = false;
+  ckExportBtn.disabled = ckResults.length === 0;
+});
+
+function ckCardTitle(r, i) {
+  const parts = [r.treeId, r.date, r.file_ref, r.filename].filter((v) => String(v || '').trim());
+  return parts.length ? parts.join(' · ') : `Form 2 #${i + 1}`;
+}
+
+function ckHasDuplicateTreeIds(results) {
+  const counts = new Map();
+  for (const r of results) {
+    const id = String(r.treeId || '').trim();
+    if (id) counts.set(id, (counts.get(id) || 0) + 1);
+  }
+  return [...counts.values()].some((n) => n > 1);
+}
+
+function ckGroupChecked(items) {
+  const groups = [];
+  const map = new Map();
+  for (const it of items || []) {
+    const key = it.section || '（未分類）';
+    if (!map.has(key)) {
+      const g = { section: key, items: [] };
+      map.set(key, g);
+      groups.push(g);
+    }
+    map.get(key).items.push(it);
+  }
+  return groups;
+}
+
+function ckRenderResults() {
+  if (!ckResults.length) {
+    ckResultContent.innerHTML = '';
+    return;
+  }
+  ckResults = sortForm2Records(ckResults);
+  let html = `<div class="summary-box">共分析 <strong>${ckResults.length}</strong> 份 Form 2。每份列出已勾選項目同相片說明；可匯出為一個 Excel 檔。結果按檔案分開列出，不會按 Tree ID 合併或覆蓋。</div>`;
+  if (ckHasDuplicateTreeIds(ckResults)) {
+    html += `<div class="summary-box" style="background:#fff3cd;border-color:#ffe69c;">同一 Tree ID 出現喺多份 PDF，已按檔案分開顯示，沒有合併或覆蓋。</div>`;
+  }
+  ckResults.forEach((r, i) => {
+    const title = ckCardTitle(r, i);
+    html += `<div class="report-card"><h3>${i+1}. ${escapeHtml(title)}</h3><div class="card-body">`;
+    if (r.error) {
+      html += `<div style="color:red">提取失敗：${escapeHtml(r.error)}</div></div></div>`;
+      return;
+    }
+    const when = r.date && r.time ? `${r.date} ${r.time}` : (r.date || r.time || '');
+    html += `<div class="ident-grid">
+      <div class="ident-item"><div class="ident-label">Dept. Tree ID 部門樹木編號</div><div><strong>${escapeHtml(r.treeId || '—')}</strong></div></div>
+      <div class="ident-item"><div class="ident-label">Inspection Officer 巡查人員</div><div><strong>${escapeHtml(r.officer || '—')}</strong></div></div>
+      <div class="ident-item"><div class="ident-label">巡查日期及時間</div><div><strong>${escapeHtml(when || '—')}</strong></div></div>
+      <div class="ident-item"><div class="ident-label">File Ref. 檔案編號</div><div><strong>${escapeHtml(r.file_ref || '—')}</strong></div></div>
+    </div>`;
+
+    html += '<h4>已勾選項目</h4>';
+    const groups = ckGroupChecked(r.checkedItems);
+    if (!groups.length) {
+      html += '<p class="muted">沒有偵測到已勾選項目。</p>';
+    } else {
+      for (const g of groups) {
+        html += `<div style="margin:8px 0 4px;font-weight:600;color:#1F4E79;">${escapeHtml(g.section)}</div><ul style="margin:0 0 8px 1.2em;">`;
+        for (const it of g.items) {
+          html += `<li>${escapeHtml(it.label)} <span class="muted">(p${it.page})</span></li>`;
+        }
+        html += '</ul>';
+      }
+    }
+
+    html += '<h4>相片說明</h4>';
+    const caps = r.photoCaptions || [];
+    if (!caps.length) {
+      html += '<p class="muted">沒有偵測到相片說明（或附夾頁無文字說明）。</p>';
+    } else {
+      html += '<ol style="margin:0 0 8px 1.2em;">';
+      for (const c of caps) {
+        html += `<li>${escapeHtml(c.caption)} <span class="muted">(p${c.page})</span></li>`;
+      }
+      html += '</ol>';
+    }
+    html += '</div></div>';
+  });
+  ckResultContent.innerHTML = html;
+}
+
+ckExportBtn.addEventListener('click', () => {
+  if (!ckResults.length) return;
+  const data = buildCheckedItemsWorkbookData(ckResults);
+  const wb = XLSX.utils.book_new();
+  for (const sheet of data.sheets) {
+    const ws = XLSX.utils.aoa_to_sheet(sheet.aoa);
+    XLSX.utils.book_append_sheet(wb, ws, sheet.name);
+  }
+  XLSX.writeFile(wb, data.filename || CHECKED_ITEMS_XLSX_FILENAME);
 });
 </script>
 </body>

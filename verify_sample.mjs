@@ -68,6 +68,11 @@ const {
   TARGET_ASSESSMENT_XLSX_FILENAME,
   TARGET_ASSESSMENT_SHEET_NAMES,
 } = await import(pathToFileURL(join(__dirname, 'form2_xlsx.mjs')).href);
+const {
+  buildCheckedItemsWorkbookData,
+  CHECKED_ITEMS_XLSX_FILENAME,
+  CHECKED_ITEMS_SHEET_NAMES,
+} = await import(pathToFileURL(join(__dirname, 'form2_checked_xlsx.mjs')).href);
 
 function assertEqual(label, got, expected, failures) {
   const ok = got === expected || (typeof expected === 'number' && Number(got) === expected);
@@ -1105,6 +1110,95 @@ assertIncludes('docx builder sorts records', docxSrc, 'documentXml(sortForm2Reco
 const xlsxSrc = readFileSync(join(__dirname, 'form2_xlsx.mjs'), 'utf8');
 assertIncludes('xlsx builder sorts records', xlsxSrc, 'sortForm2Records', failures);
 assertIncludes('xlsx builder filename', xlsxSrc, "Form2_Target_Assessment_Summary.xlsx", failures);
+
+const checkedXlsxSrc = readFileSync(join(__dirname, 'form2_checked_xlsx.mjs'), 'utf8');
+assertIncludes('checked xlsx builder sorts records', checkedXlsxSrc, 'sortForm2Records', failures);
+assertIncludes('checked xlsx filename', checkedXlsxSrc, 'Form2_Checked_Items_and_Photo_Captions.xlsx', failures);
+assertEqual('checked xlsx filename constant', CHECKED_ITEMS_XLSX_FILENAME, 'Form2_Checked_Items_and_Photo_Captions.xlsx', failures);
+
+assertIncludes('checked tab button', indexHtml, 'data-panel="panel-checked"', failures);
+assertIncludes('checked panel id', indexHtml, 'id="panel-checked"', failures);
+assertIncludes('checked export button', indexHtml, 'id="ckExportBtn"', failures);
+assertIncludes('checked export uses helper', indexHtml, 'buildCheckedItemsWorkbookData', failures);
+assertIncludes('checked tab title', indexHtml, '已勾選項目＋相片說明', failures);
+
+function labelsOf(rec) {
+  return (rec?.checkedItems || []).map((c) => c.label);
+}
+function sectionsOf(rec) {
+  return (rec?.checkedItems || []).map((c) => c.section);
+}
+function captionsOf(rec) {
+  return (rec?.photoCaptions || []).map((c) => c.caption);
+}
+
+if (result) {
+  assertEqual('FTA checked count', result.checkedItems?.length, 11, failures);
+  assertEqual('FTA has Large Tree', labelsOf(result).some((l) => l.includes('Large Tree')), true, failures);
+  assertEqual('FTA has Housing estate', labelsOf(result).some((l) => l.includes('Housing estate')), true, failures);
+  assertEqual('FTA has Wounds or mechanical injury', labelsOf(result).some((l) => l.includes('Wounds or mechanical injury')), true, failures);
+  assertEqual('FTA has Flat not Man-made', labelsOf(result).some((l) => /^Flat\b/.test(l)), true, failures);
+  assertEqual('FTA does not list Man-made slope as checked', labelsOf(result).some((l) => /Man-made slope/i.test(l)), false, failures);
+  assertEqual('FTA does not list Cleaned as checked', labelsOf(result).some((l) => /Cleaned/i.test(l)), false, failures);
+  assertEqual('FTA Tree Status section present', sectionsOf(result).includes('Tree Status 樹木類別'), true, failures);
+  assertEqual('FTA Site changes None', result.checkedItems.some((c) => c.section === 'Site changes 場地改變' && c.label.includes('None')), true, failures);
+  assertEqual('FTA Inspection limitations None', result.checkedItems.some((c) => c.section === 'Inspection limitations 檢查限制' && c.label.includes('None')), true, failures);
+  assertEqual('FTA photo captions empty (no text on attached pages)', captionsOf(result).length, 0, failures);
+}
+
+if (otResult) {
+  assertEqual('OT-T0015 checked count', otResult.checkedItems?.length, 10, failures);
+  assertEqual('OT-T0015 Exposed root checked', labelsOf(otResult).some((l) => /Exposed root/i.test(l)), true, failures);
+  assertEqual('OT-T0015 captions include Restricted root', captionsOf(otResult).includes('Restricted root'), true, failures);
+  assertEqual('OT-T0015 captions include Wholeview', captionsOf(otResult).includes('Wholeview'), true, failures);
+  assertEqual('OT-T0015 captions include Tree location plan', captionsOf(otResult).includes('Tree location plan'), true, failures);
+  assertEqual('OT-T0015 caption count', otResult.photoCaptions?.length, 7, failures);
+  assertEqual('OT-T0015 captions ordered by page', otResult.photoCaptions.map((c) => c.page).join(','), '5,6,7,8,9,10,11', failures);
+}
+
+if (ot0007Result) {
+  assertEqual('OT-T0007 checked count', ot0007Result.checkedItems?.length, 9, failures);
+  assertEqual('OT-T0007 Other tree', labelsOf(ot0007Result).some((l) => /Other tree/i.test(l)), true, failures);
+  assertEqual('OT-T0007 not Large Tree', labelsOf(ot0007Result).some((l) => /Large Tree/i.test(l)), false, failures);
+  assertEqual('OT-T0007 Co-dominant branches', labelsOf(ot0007Result).some((l) => /Co-dominant branches/i.test(l)), true, failures);
+  assertEqual('OT-T0007 captions include Root restriction', captionsOf(ot0007Result).includes('Root restriction'), true, failures);
+  assertEqual('OT-T0007 captions include Leaning trunk', captionsOf(ot0007Result).includes('Leaning trunk - 14 degrees'), true, failures);
+  assertEqual('OT-T0007 captions include Wholeview', captionsOf(ot0007Result).includes('Wholeview'), true, failures);
+  assertEqual('OT-T0007 caption count', ot0007Result.photoCaptions?.length, 8, failures);
+}
+
+if (ot0009Result) {
+  assertEqual('OT-T0009 checked count', ot0009Result.checkedItems?.length, 11, failures);
+  assertEqual('OT-T0009 Raised pruning', labelsOf(ot0009Result).some((l) => /^Raised\b/.test(l)), true, failures);
+  assertEqual('OT-T0009 Raised label does not swallow Others', labelsOf(ot0009Result).some((l) => /Raised/.test(l) && /Others/.test(l)), false, failures);
+  assertEqual('OT-T0009 Wounds checked', labelsOf(ot0009Result).some((l) => /Wounds or mechanical injury/i.test(l)), true, failures);
+  assertEqual('OT-T0009 captions include Pruning wound on branch', captionsOf(ot0009Result).includes('Pruning wound on branch'), true, failures);
+  assertEqual('OT-T0009 captions include Wholeview', captionsOf(ot0009Result).includes('Wholeview'), true, failures);
+  assertEqual('OT-T0009 caption count', ot0009Result.photoCaptions?.length, 8, failures);
+}
+
+const ckInput = [otResult, result, ot0009Result, ot0007Result].filter(Boolean).map((r) => ({
+  ...r,
+  filename: `${r.treeId}.pdf`,
+}));
+const ckWb = buildCheckedItemsWorkbookData(ckInput);
+assertEqual('checked wb sheet count', ckWb.sheets.length, 3, failures);
+assertEqual('checked wb sheet1', ckWb.sheets[0].name, CHECKED_ITEMS_SHEET_NAMES.summary, failures);
+assertEqual('checked wb sheet2', ckWb.sheets[1].name, '已勾選項目', failures);
+assertEqual('checked wb sheet3', ckWb.sheets[2].name, '相片說明', failures);
+const ckSummary = ckWb.sheets[0].aoa;
+const ckIds = ckSummary.slice(1).map((r) => r[0]);
+if (result && otResult && ot0007Result && ot0009Result) {
+  assertEqual('checked wb sort FTA,0007,0009,0015', ckIds.join(','), 'FTA-T0012,OT-T0007,OT-T0009,OT-T0015', failures);
+}
+if (ot0007Result) {
+  const dupCk = buildCheckedItemsWorkbookData([
+    { ...ot0007Result, filename: 'a.pdf' },
+    { ...ot0007Result, filename: 'b.pdf' },
+  ]);
+  assertEqual('checked wb same Tree ID not merged', dupCk.sheets[0].aoa.length - 1, 2, failures);
+  assertEqual('checked wb child rows not merged', dupCk.sheets[1].aoa.length - 1, (ot0007Result.checkedItems?.length || 0) * 2, failures);
+}
 
 const report = {
   sample: samplePath,

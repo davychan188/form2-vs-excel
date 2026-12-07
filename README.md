@@ -6,6 +6,7 @@
 2. **兩份 Form 2 對比** — 完整欄位差異
 3. **巡查時間間隔** — 同一人員同日 ≥ 20 分鐘；同一巡查人員每日最多 15 份 Form 2（按巡查人員 + 巡檢日期計算，超出會標紅並列出摘要）；另檢查 Last Inspection Date；表格同 Excel 匯出亦顯示樹高、樹冠闊度、Aggregated DBH、分流顏色，並附「每日份數」工作表
 4. **目標物／風險摘要** — 批次抽出每份 Form 2 嘅 Target Assessment、Risk Categorisation、Mitigation Measures、Notes、綜合風險評級同下次檢查日期，並可匯出 Word（.docx）或 Excel（.xlsx；含摘要、Target Assessment、Risk Categorisation、Mitigation Measures 工作表）
+5. **已勾選項目＋相片說明** — 批次抽出所有已勾選（☑）項目（按章節分組）同附夾資料／相片頁說明，並可匯出 Excel（.xlsx；含摘要、已勾選項目、相片說明工作表）
 
 兩份 Form 2 對比嘅總覽表同樣列出樹種、樹高、樹冠闊度、Aggregated DBH 同分流顏色。
 
@@ -22,6 +23,10 @@ Triage Colour／分流顏色以標籤右側座標提取，接受 Black／Red／O
 Tree Species／樹種以標籤右側座標提取（截於分流顏色欄之前），扁平文字後備同時支援「標籤後樹種」同「樹種後標籤」，並避免誤抓 Tree ID、分流顏色、人員或地點。
 與 Excel 對比時以學名為準：會忽略「學名/中文名」（或全形斜線 ／）後面嘅中文俗名，並正規化空白、標點同雜交符號 ×／x；畫面仍顯示 Excel 原文字。學名相同就不標紅。
 
+
+## 已勾選項目同相片說明
+
+Form 2（JasperReports）文字層直接包含 Unicode 勾選符號 `☑`／`☐`（通常不是 AcroForm widget）。工具只報告 `☑`（以及 ✔／✓）對應嘅選項標籤，並按最近章節標題分組。相片說明取自「Attached Information 附夾資料」之後、Declaration 之前各頁嘅說明文字（例如 `Wholeview`、`Restricted root`）；無文字說明嘅附夾頁會得到空清單。
 
 ## 驗證
 
