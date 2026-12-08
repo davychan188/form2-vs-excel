@@ -3,11 +3,11 @@
 網頁工具（[GitHub Pages](https://davychan188.github.io/form2-vs-excel/)）：
 
 1. **Form 2 vs Excel** — 用 Tree ID 對比 Height／Crown Spread／Aggregated DBH／樹種／分流顏色（Excel 有對應欄才一併對比；沒有仍顯示 PDF 值）
-2. **兩份 Form 2 對比** — 完整欄位差異
+2. **舊／新 Form 2 多棵對比＋Review** — 左邊舊、右邊新（各可多份 PDF），按 Dept. Tree ID 一次對晒全部欄位差異；可另上載／貼上 Review 表（樹木號碼＋說明）睇 Form 2 有冇改，同 Review 片語有冇出現喺新 Form 抽出文字。仍可揀單對深入對比。
 3. **巡查時間間隔** — 同一人員同日 ≥ 20 分鐘；同一巡查人員每日最多 15 份 Form 2（按巡查人員 + 巡檢日期計算，超出會標紅並列出摘要）；另檢查 Last Inspection Date；表格同 Excel 匯出亦顯示樹高、樹冠闊度、Aggregated DBH、分流顏色，並附「每日份數」工作表
 4. **目標物／風險摘要＋已勾選／相片說明** — 一次上載、一次分析，同時抽出 Target Assessment、Risk Categorisation、Mitigation Measures、Notes、綜合風險評級、下次檢查日期、已勾選（☑）項目（按章節分組）同相片說明。可匯出 Word（.docx）、目標物 Excel（`Form2_Target_Assessment_Summary.xlsx`；摘要、Target Assessment、Risk Categorisation、Mitigation Measures）同已勾選／相片 Excel（`Form2_Checked_Items_and_Photo_Captions.xlsx`；摘要、已勾選項目、相片說明）。
 
-兩份 Form 2 對比嘅總覽表同樣列出樹種、樹高、樹冠闊度、Aggregated DBH 同分流顏色。
+舊／新對比結果表顯示每個樹木號碼狀態（兩邊都有／只有舊／只有新）同有冇欄位差異，可展開完整欄位對照；單對深入對比仍然可用。
 
 ## 每日份數上限
 

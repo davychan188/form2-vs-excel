@@ -58,6 +58,16 @@ const {
   sortForm2Records,
   filterDisplayPhotoCaptions,
   filterDisplayCheckedItems,
+  normalizeTreeIdKey,
+  mergeOldNewByTreeId,
+  countForm2FieldDiffs,
+  buildForm2SearchBlob,
+  tokenizeReviewPhrases,
+  reviewPhrasesInBlob,
+  parseReviewRowsFromText,
+  parseReviewRowsFromAoa,
+  evaluateReviewFollowUp,
+  FORM2_COMPARE_FIELDS,
 } = await import(pathToFileURL(join(__dirname, 'form2_extract.mjs')).href);
 const {
   buildTargetAssessmentDocx,
@@ -1038,17 +1048,17 @@ assertIncludes('interval table cells', indexHtml, 'ivFmtMetric(r.height)', failu
 assertIncludes('interval Excel cells', indexHtml, 'ivExportMetric(r.height)', failures);
 assertIncludes('interval triage cell', indexHtml, 'ivFmt(r.triage)', failures);
 assertIncludes('interval Excel triage', indexHtml, 'r.triage ||', failures);
-assertIncludes('full-compare overview height', indexHtml, '${escapeHtml(r.height || \'-\')}', failures);
-assertIncludes('full-compare overview spread', indexHtml, '${escapeHtml(r.spread || \'-\')}', failures);
-assertIncludes('full-compare overview triage', indexHtml, '${escapeHtml(r.triage || \'-\')}', failures);
+assertIncludes('full-compare batch section', indexHtml, 'id="flBatchSection"', failures);
+assertIncludes('full-compare dual old input', indexHtml, 'id="flOldInput"', failures);
+assertIncludes('full-compare dual new input', indexHtml, 'id="flNewInput"', failures);
 assertIncludes('excel-compare triage header', indexHtml, '<th>分流顏色<br>PDF / Excel</th>', failures);
 assertIncludes('excel-compare species header', indexHtml, '<th>樹種<br>PDF / Excel</th>', failures);
 assertIncludes('excel-compare species display', indexHtml, 'excelSpeciesDisp', failures);
 assertIncludes('excel-compare species flag', indexHtml, 'exExcelHasSpecies', failures);
 assertIncludes('excel-compare uses scientific matcher', indexHtml, 'speciesScientificNamesMatch(p.species, excel.species)', failures);
 assertIncludes('excel-compare displays raw excel species', indexHtml, "String(excel.species || '').trim()", failures);
-assertIncludes('full-compare uses scientific matcher', indexHtml, "key === 'species' ? !speciesScientificNamesMatch(va, vb)", failures);
-assertIncludes('full-compare overview species', indexHtml, '${escapeHtml(r.species || '-')}', failures);
+assertIncludes('full-compare uses form2FieldValuesDiffer', indexHtml, 'form2FieldValuesDiffer(key, va, vb)', failures);
+assertIncludes('full-compare begin button', indexHtml, '開始對比', failures);
 assertIncludes('index imports daily quota helper', indexHtml, 'summarizeDailyOfficerCounts', failures);
 assertIncludes('index excel keeps officer', indexHtml, "officer: m.officer || ''", failures);
 assertIncludes('index excel keeps date', indexHtml, "date: m.date || ''", failures);
@@ -1079,7 +1089,8 @@ assertIncludes('assessment summary mentions Word and Excel', indexHtml, '可匯�
 assertIncludes('index imports sortForm2Records', indexHtml, 'sortForm2Records', failures);
 assertIncludes('assessment sorts before render', indexHtml, 'taResults = sortForm2Records(taResults)', failures);
 assertIncludes('excel compare sorts results', indexHtml, 'exPdfResults = sortForm2Records(exPdfResults)', failures);
-assertIncludes('full compare sorts flResults once', indexHtml, 'flResults = sortForm2Records(flResults)', failures);
+assertIncludes('full compare sorts old results', indexHtml, 'flOldResults = sortForm2Records(flOldResults)', failures);
+assertIncludes('full compare sorts new results', indexHtml, 'flNewResults = sortForm2Records(flNewResults)', failures);
 assertIncludes('full compare select uses sorted array index', indexHtml, 'return `<option value="${i}">${escapeHtml(label)}</option>`', failures);
 assertIncludes('interval display uses Tree ID sort', indexHtml, 'const display = sortForm2Records(ivRecords)', failures);
 assertIncludes('interval excel uses Tree ID sort', indexHtml, 'const rows = sortForm2Records(ivRecords).map', failures);
@@ -1436,6 +1447,73 @@ const indexHtmlForFilter = indexHtml;
 assertIncludes('index uses shared caption filter', indexHtmlForFilter, 'filterDisplayPhotoCaptions(r.photoCaptions', failures);
 const checkedXlsxSrc2 = readFileSync(join(__dirname, 'form2_checked_xlsx.mjs'), 'utf8');
 assertIncludes('xlsx uses shared caption filter', checkedXlsxSrc2, 'filterDisplayPhotoCaptions(rec.photoCaptions', failures);
+
+// --- Old/new Tree ID merge + review follow-up helpers ---
+{
+  assertEqual('normalizeTreeIdKey trims/case', normalizeTreeIdKey('  fta-t0012 '), 'FTA-T0012', failures);
+
+  const oldList = [
+    { treeId: 'FTA-T0012', filename: 'old-a.pdf', inspDate: '01/01/2025', height: '10', notes: 'old note', species: 'Michelia x alba' },
+    { treeId: 'OT-T0007', filename: 'old-b.pdf', inspDate: '02/01/2025', height: '8', notes: 'leaning', species: 'Aleurites moluccana' },
+  ];
+  const newList = [
+    { treeId: 'fta-t0012', filename: 'new-a.pdf', inspDate: '01/06/2025', height: '12', notes: 'updated note buttress root', species: 'Michelia × alba',
+      targets: [{ no: '1', description: 'Footpath', zone: '1', occupancy: 'occasional', remove: 'No', restrict: 'No' }],
+      photoCaptions: [{ caption: 'Buttress root' }], checkedItems: [{ section: 'Topography 地形', label: 'Raised planter 增高花槽' }] },
+    { treeId: 'FTA-T0030', filename: 'new-only.pdf', inspDate: '03/06/2025', height: '9', notes: 'only new' },
+  ];
+  const merged = mergeOldNewByTreeId(oldList, newList);
+  assertEqual('merge id order', merged.map((p) => p.treeId).join(','), 'FTA-T0012,FTA-T0030,OT-T0007', failures);
+  assertEqual('merge FTA status', merged[0].status, '兩邊都有', failures);
+  assertEqual('merge FTA changed', merged[0].changed, true, failures);
+  assertEqual('merge FTA-T0030 only new', merged[1].status, '只有新', failures);
+  assertEqual('merge OT only old', merged[2].status, '只有舊', failures);
+  assertEqual('merge normalizes case for match', normalizeTreeIdKey(merged[0].old.treeId) === normalizeTreeIdKey(merged[0].new.treeId), true, failures);
+
+  const diffs = countForm2FieldDiffs(merged[0].old, merged[0].new);
+  assertEqual('countForm2FieldDiffs has height', diffs.diffs.some((d) => d.key === 'height'), true, failures);
+  assertEqual('FORM2_COMPARE_FIELDS non-empty', FORM2_COMPARE_FIELDS.length > 10, true, failures);
+
+  const phrases = tokenizeReviewPhrases('Review Target occupancy rate occasional Topography: Raised planter');
+  assertEqual('tokenize has occupancy phrase', phrases.some((p) => /occupancy rate occasional/i.test(p)), true, failures);
+  assertEqual('tokenize has raised planter', phrases.some((p) => /raised planter/i.test(p)), true, failures);
+  assertEqual('tokenize drops bare Topography:', phrases.some((p) => /^Topography:\s*$/i.test(p)), false, failures);
+
+  const blob = buildForm2SearchBlob(merged[0].new);
+  assertEqual('search blob has occupancy', blob.includes('occasional'), true, failures);
+  assertEqual('search blob has raised planter', blob.includes('raised planter'), true, failures);
+  const presence = reviewPhrasesInBlob(['Raised planter', 'missing phrase xyz'], blob);
+  assertEqual('phrase presence partial', presence.status, '部分出現', failures);
+  assertEqual('phrase presence foundCount', presence.foundCount, 1, failures);
+  assertEqual('all phrases found status', reviewPhrasesInBlob(['Raised planter', 'occasional'], blob).status, '有出現', failures);
+  assertEqual('no phrases found status', reviewPhrasesInBlob(['zzzz-not-present'], blob).status, '未見', failures);
+
+  const parsedText = parseReviewRowsFromText('FTA-T0012\tReview Target occupancy rate occasional Topography: Raised planter\nTree ID, remarks\nFTA-T0030 | only new tree\n');
+  assertEqual('parseReviewRowsFromText count', parsedText.length, 2, failures);
+  assertEqual('parseReviewRowsFromText first id', parsedText[0].treeId, 'FTA-T0012', failures);
+  const parsedAoa = parseReviewRowsFromAoa([
+    ['樹木號碼', '說明'],
+    ['FTA-T0012', 'Review buttress root'],
+    ['skip', 'no'],
+    ['OT-T0007', 'leaning'],
+  ]);
+  assertEqual('parseReviewRowsFromAoa count', parsedAoa.length, 2, failures);
+
+  const follow = evaluateReviewFollowUp(parsedText, merged);
+  assertEqual('follow-up FTA formChange', follow[0].formChange, '有改動', failures);
+  assertEqual('follow-up FTA has phrase status not 無新 Form', follow[0].phraseStatus !== '無新 Form', true, failures);
+  assertEqual('follow-up FTA-T0030 only new formChange', follow[1].formChange, '只有新', failures);
+
+  const missing = evaluateReviewFollowUp([{ treeId: 'ZZ-T9999', text: 'Review nothing' }], merged);
+  assertEqual('follow-up missing Form', missing[0].formChange, '缺 Form 2', failures);
+  assertEqual('follow-up missing phraseStatus', missing[0].phraseStatus, '無新 Form', failures);
+
+  assertIncludes('index dual old zone', indexHtml, 'id="flOldZone"', failures);
+  assertIncludes('index dual new zone', indexHtml, 'id="flNewZone"', failures);
+  assertIncludes('index review paste', indexHtml, 'id="flReviewPaste"', failures);
+  assertIncludes('index uses mergeOldNewByTreeId', indexHtml, 'mergeOldNewByTreeId(', failures);
+  assertIncludes('index uses evaluateReviewFollowUp', indexHtml, 'evaluateReviewFollowUp(', failures);
+}
 
 const report = {
   sample: samplePath,

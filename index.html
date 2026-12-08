@@ -91,6 +91,25 @@
   .ident-grid .ident-item { font-size: 0.86rem; }
   .ident-grid .ident-label { color: var(--muted); font-size: 0.75rem; }
   .notes-block { background: #f8f9fa; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 0.86rem; line-height: 1.55; white-space: pre-wrap; }
+
+  .upload-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+  @media (max-width: 860px) { .upload-grid { grid-template-columns: 1fr; } }
+  .upload-area.side-old { border-color: #adb5bd; }
+  .upload-area.side-new { border-color: #80b0ff; }
+  .upload-area.compact { padding: 18px; }
+  .badge-ok { background: var(--success); color: #fff; padding: 1px 7px; border-radius: 10px; font-size: 0.7rem; font-weight: 700; }
+  .badge-miss { background: #6c757d; color: #fff; padding: 1px 7px; border-radius: 10px; font-size: 0.7rem; font-weight: 700; }
+  .badge-partial { background: #fd7e14; color: #fff; padding: 1px 7px; border-radius: 10px; font-size: 0.7rem; font-weight: 700; }
+  .badge-same { background: #0dcaf0; color: #000; padding: 1px 7px; border-radius: 10px; font-size: 0.7rem; font-weight: 700; }
+  details.fl-pair-diff { margin: 10px 0; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+  details.fl-pair-diff > summary { cursor: pointer; padding: 10px 12px; font-weight: 600; background: #f8f9fa; border-radius: 8px; }
+  details.fl-pair-diff[open] > summary { border-bottom: 1px solid var(--border); border-radius: 8px 8px 0 0; }
+  details.fl-pair-diff .diff-body { padding: 10px 12px; }
+  .review-paste {
+    width: 100%; min-height: 110px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.82rem; padding: 10px; border: 1px solid var(--border); border-radius: 8px; resize: vertical;
+  }
+  .side-label { font-size: 0.8rem; color: var(--muted); margin-top: 4px; }
 </style>
 </head>
 <body>
@@ -143,35 +162,69 @@
 
   <!-- ========== PANEL 2: Full Form 2 compare ========== -->
   <div class="panel" id="panel-full" role="tabpanel">
-    <h2 class="panel-title">兩份 Form 2 完整欄位對比</h2>
-    <div class="subtitle">匯入多份 PDF 後，揀選任意兩份報告，所有欄位都會清楚標示是否不同</div>
+    <h2 class="panel-title">舊／新 Form 2 多棵對比＋Review</h2>
+    <div class="subtitle">左邊上載舊 Form 2、右邊上載新 Form 2（各可多棵），按樹木號碼一次對晒全部；可另加 Review 表（樹木號碼＋說明）睇有冇改同新 Form 有冇跟到。</div>
 
-    <div class="upload-area" id="flDropZone">
-      <div style="font-size: 2rem; margin-bottom: 8px;">📁</div>
-      <strong>拖放或點擊選擇多個 Form 2 PDF</strong>
-      <input type="file" id="flFileInput" accept=".pdf" multiple>
+    <div class="upload-grid">
+      <div>
+        <div class="upload-area compact side-old" id="flOldZone">
+          <div style="font-size: 1.6rem; margin-bottom: 6px;">📄</div>
+          <strong>舊 Form 2（可多選 PDF）</strong>
+          <div class="side-label">基準／舊版報告</div>
+          <input type="file" id="flOldInput" accept=".pdf" multiple>
+        </div>
+        <div class="file-list" id="flOldFileList"></div>
+        <div class="status" id="flOldStatus">尚未選擇舊 Form 2</div>
+      </div>
+      <div>
+        <div class="upload-area compact side-new" id="flNewZone">
+          <div style="font-size: 1.6rem; margin-bottom: 6px;">📄</div>
+          <strong>新 Form 2（可多選 PDF）</strong>
+          <div class="side-label">更新後報告</div>
+          <input type="file" id="flNewInput" accept=".pdf" multiple>
+        </div>
+        <div class="file-list" id="flNewFileList"></div>
+        <div class="status" id="flNewStatus">尚未選擇新 Form 2</div>
+      </div>
+    </div>
+
+    <div class="section" id="flReviewSection">
+      <div class="section-title">Review 資料（可選）</div>
+      <div class="card-body" style="padding:12px 16px;">
+        <div class="subtitle" style="margin-bottom:10px;">上載 Excel／CSV，或直接貼上兩欄：樹木號碼｜說明（可冇表頭）。例如 <code>FTA-T0012 | Review Target occupancy rate occasional …</code></div>
+        <div class="upload-area compact" id="flReviewZone" style="margin-bottom:10px;">
+          <strong>上載 Review Excel／CSV（.xlsx／.csv）</strong>
+          <input type="file" id="flReviewInput" accept=".xlsx,.xls,.csv,text/csv">
+        </div>
+        <div class="status" id="flReviewFileStatus" style="margin-bottom:8px;">尚未上載 Review 檔</div>
+        <label for="flReviewPaste" style="font-size:0.85rem;font-weight:600;">或貼上 Review 文字</label>
+        <textarea id="flReviewPaste" class="review-paste" placeholder="FTA-T0012&#9;Review Target occupancy rate occasional review remarks buttress root&#10;FTA-T0030&#9;Review Target occupancy rate occasional Topography: Raised planter"></textarea>
+      </div>
     </div>
 
     <div class="controls">
-      <button class="primary" id="flProcessBtn" disabled>開始分析全部 PDF</button>
+      <button class="primary" id="flProcessBtn" disabled>開始對比</button>
       <button id="flClearBtn">清除全部</button>
-      <span class="status" id="flStatus">尚未選擇檔案</span>
+      <span class="status" id="flStatus">請上載舊及／或新 Form 2（Review 可選）</span>
     </div>
 
-    <div class="file-list" id="flFileList"></div>
+    <div class="section" id="flBatchSection" style="display:none;">
+      <div class="section-title">舊／新一次對比結果（按樹木號碼）</div>
+      <div id="flBatchContent" style="overflow-x:auto;"></div>
+    </div>
 
-    <div class="section" id="flOverviewSection" style="display:none;">
-      <div class="section-title">總覽</div>
-      <div id="flOverviewContent" style="overflow-x:auto;"></div>
+    <div class="section" id="flReviewResultSection" style="display:none;">
+      <div class="section-title">Review 跟進（睇有冇改／新 Form 有冇出現）</div>
+      <div id="flReviewResultContent" style="overflow-x:auto;"></div>
     </div>
 
     <div class="section" id="flCompareSection" style="display:none;">
-      <div class="section-title">選擇對比報告（所有欄位都會顯示差異）</div>
+      <div class="section-title">單對深入對比（可選）</div>
       <div class="compare-select">
-        <label>報告 A（基準）
+        <label>舊／報告 A
           <select id="flSelA"></select>
         </label>
-        <label>報告 B（對比）
+        <label>新／報告 B
           <select id="flSelB"></select>
         </label>
         <button class="primary" id="flDoCompare">顯示完整對比</button>
@@ -249,7 +302,7 @@
 <script type="module">
 import * as pdfjsLib from 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.min.mjs';
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.worker.min.mjs';
-import { extractForm2Metrics, normalizeTriageColour, normalizeSpeciesForCompare, isExcelSpeciesHeader, extractTreeSpeciesFromFlatText, speciesScientificNamesMatch, summarizeDailyOfficerCounts, isOverLimitRecord, renderDailyQuotaSummaryHtml, dailyQuotaExportRows, sortForm2Records, filterDisplayPhotoCaptions, filterDisplayCheckedItems } from './form2_extract.mjs';
+import { extractForm2Metrics, normalizeTriageColour, normalizeSpeciesForCompare, isExcelSpeciesHeader, extractTreeSpeciesFromFlatText, speciesScientificNamesMatch, summarizeDailyOfficerCounts, isOverLimitRecord, renderDailyQuotaSummaryHtml, dailyQuotaExportRows, sortForm2Records, filterDisplayPhotoCaptions, filterDisplayCheckedItems, normalizeTreeIdKey, mergeOldNewByTreeId, FORM2_COMPARE_FIELDS, form2CompareFieldValue, form2FieldValuesDiffer, countForm2FieldDiffs, buildForm2SearchBlob, tokenizeReviewPhrases, reviewPhrasesInBlob, parseReviewRowsFromText, parseReviewRowsFromAoa, evaluateReviewFollowUp } from './form2_extract.mjs';
 import { buildTargetAssessmentDocx, TARGET_ASSESSMENT_DOCX_FILENAME } from './form2_docx.mjs';
 import { buildTargetAssessmentWorkbookData, TARGET_ASSESSMENT_XLSX_FILENAME } from './form2_xlsx.mjs';
 import { buildCheckedItemsWorkbookData, CHECKED_ITEMS_XLSX_FILENAME, buildTreeIdPhotoCaptionsWorkbookData, TREE_ID_CAPTIONS_XLSX_FILENAME } from './form2_checked_xlsx.mjs';
@@ -500,106 +553,237 @@ function exRenderComparison() {
 }
 
 /* ============================================================
-   PANEL 2 — Full Form 2 compare
+   PANEL 2 — Old / new Form 2 batch compare + review
    ============================================================ */
-const flDropZone = document.getElementById('flDropZone');
-const flFileInput = document.getElementById('flFileInput');
-const flFileList = document.getElementById('flFileList');
+const flOldZone = document.getElementById('flOldZone');
+const flNewZone = document.getElementById('flNewZone');
+const flOldInput = document.getElementById('flOldInput');
+const flNewInput = document.getElementById('flNewInput');
+const flOldFileList = document.getElementById('flOldFileList');
+const flNewFileList = document.getElementById('flNewFileList');
+const flOldStatus = document.getElementById('flOldStatus');
+const flNewStatus = document.getElementById('flNewStatus');
+const flReviewZone = document.getElementById('flReviewZone');
+const flReviewInput = document.getElementById('flReviewInput');
+const flReviewFileStatus = document.getElementById('flReviewFileStatus');
+const flReviewPaste = document.getElementById('flReviewPaste');
 const flProcessBtn = document.getElementById('flProcessBtn');
 const flClearBtn = document.getElementById('flClearBtn');
 const flStatus = document.getElementById('flStatus');
-const flOverviewSection = document.getElementById('flOverviewSection');
-const flOverviewContent = document.getElementById('flOverviewContent');
+const flBatchSection = document.getElementById('flBatchSection');
+const flBatchContent = document.getElementById('flBatchContent');
+const flReviewResultSection = document.getElementById('flReviewResultSection');
+const flReviewResultContent = document.getElementById('flReviewResultContent');
 const flCompareSection = document.getElementById('flCompareSection');
 const flSelA = document.getElementById('flSelA');
 const flSelB = document.getElementById('flSelB');
 const flDiffResult = document.getElementById('flDiffResult');
 
-let flFiles = [];
-let flResults = [];
+let flOldFiles = [];
+let flNewFiles = [];
+let flOldResults = [];
+let flNewResults = [];
+let flReviewRows = [];
+let flMerged = [];
 
-flDropZone.addEventListener('click', () => flFileInput.click());
-flDropZone.addEventListener('dragover', e => { e.preventDefault(); flDropZone.classList.add('dragover'); });
-flDropZone.addEventListener('dragleave', () => flDropZone.classList.remove('dragover'));
-flDropZone.addEventListener('drop', e => {
-  e.preventDefault();
-  flDropZone.classList.remove('dragover');
-  flHandleFiles(e.dataTransfer.files);
-});
-flFileInput.addEventListener('change', () => flHandleFiles(flFileInput.files));
-
-function flHandleFiles(fileListObj) {
-  for (const f of fileListObj) {
-    if (f.type === 'application/pdf' && !flFiles.some(x => x.name === f.name && x.size === f.size)) {
-      flFiles.push(f);
-    }
-  }
-  flRenderFileList();
-  flProcessBtn.disabled = flFiles.length === 0;
-  flStatus.textContent = `已選擇 ${flFiles.length} 個 PDF`;
+function flWireDropZone(zone, input, onFiles) {
+  zone.addEventListener('click', () => input.click());
+  zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('dragover'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
+  zone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    zone.classList.remove('dragover');
+    onFiles(e.dataTransfer.files);
+  });
+  input.addEventListener('change', () => onFiles(input.files));
 }
 
-function flRenderFileList() {
-  flFileList.innerHTML = flFiles.map((f, i) => `
-    <div class="file-chip">${i+1}. ${escapeHtml(f.name)} <button type="button" data-idx="${i}" class="fl-remove">×</button></div>
-  `).join('');
-  flFileList.querySelectorAll('.fl-remove').forEach(btn => {
+flWireDropZone(flOldZone, flOldInput, (files) => flHandlePdfFiles(files, 'old'));
+flWireDropZone(flNewZone, flNewInput, (files) => flHandlePdfFiles(files, 'new'));
+flWireDropZone(flReviewZone, flReviewInput, (files) => flHandleReviewFile(files));
+
+function flPushUniquePdf(list, file) {
+  if (file.type !== 'application/pdf') return;
+  if (list.some((x) => x.name === file.name && x.size === file.size)) return;
+  list.push(file);
+}
+
+function flHandlePdfFiles(fileListObj, side) {
+  const target = side === 'old' ? flOldFiles : flNewFiles;
+  for (const f of fileListObj) flPushUniquePdf(target, f);
+  flRenderSideLists();
+  flUpdateProcessEnabled();
+}
+
+function flRenderSideLists() {
+  const render = (files, el, side) => {
+    el.innerHTML = files.map((f, i) => `
+      <div class="file-chip">${i + 1}. ${escapeHtml(f.name)}
+        <button type="button" data-side="${side}" data-idx="${i}" class="fl-remove">×</button>
+      </div>`).join('');
+  };
+  render(flOldFiles, flOldFileList, 'old');
+  render(flNewFiles, flNewFileList, 'new');
+  flOldStatus.textContent = flOldFiles.length ? `已選擇 ${flOldFiles.length} 個舊 PDF` : '尚未選擇舊 Form 2';
+  flNewStatus.textContent = flNewFiles.length ? `已選擇 ${flNewFiles.length} 個新 PDF` : '尚未選擇新 Form 2';
+  document.querySelectorAll('.fl-remove').forEach((btn) => {
     btn.addEventListener('click', () => {
-      flFiles.splice(Number(btn.dataset.idx), 1);
-      flRenderFileList();
-      flProcessBtn.disabled = flFiles.length === 0;
-      flStatus.textContent = `已選擇 ${flFiles.length} 個 PDF`;
+      const side = btn.dataset.side;
+      const idx = Number(btn.dataset.idx);
+      if (side === 'old') flOldFiles.splice(idx, 1);
+      else flNewFiles.splice(idx, 1);
+      flRenderSideLists();
+      flUpdateProcessEnabled();
     });
   });
 }
 
+function flUpdateProcessEnabled() {
+  flProcessBtn.disabled = flOldFiles.length === 0 && flNewFiles.length === 0;
+  if (flProcessBtn.disabled) {
+    flStatus.textContent = '請上載舊及／或新 Form 2（Review 可選）';
+  } else {
+    flStatus.textContent = `舊 ${flOldFiles.length} 份、新 ${flNewFiles.length} 份，可開始對比`;
+  }
+}
+
+async function flHandleReviewFile(fileListObj) {
+  const file = fileListObj?.[0];
+  if (!file) return;
+  try {
+    const name = file.name.toLowerCase();
+    let aoa = [];
+    if (name.endsWith('.csv')) {
+      const text = await file.text();
+      const wb = XLSX.read(text, { type: 'string' });
+      aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+    } else {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+    }
+    flReviewRows = parseReviewRowsFromAoa(aoa);
+    flReviewFileStatus.textContent = `已讀取 ${file.name}：${flReviewRows.length} 行 Review`;
+  } catch (err) {
+    flReviewRows = [];
+    flReviewFileStatus.textContent = `讀取失敗：${err.message}`;
+  }
+}
+
 flClearBtn.addEventListener('click', () => {
-  flFiles = []; flResults = [];
-  flFileInput.value = '';
-  flRenderFileList();
-  flProcessBtn.disabled = true;
-  flStatus.textContent = '尚未選擇檔案';
-  flOverviewSection.style.display = 'none';
+  flOldFiles = [];
+  flNewFiles = [];
+  flOldResults = [];
+  flNewResults = [];
+  flReviewRows = [];
+  flMerged = [];
+  flOldInput.value = '';
+  flNewInput.value = '';
+  flReviewInput.value = '';
+  flReviewPaste.value = '';
+  flRenderSideLists();
+  flUpdateProcessEnabled();
+  flReviewFileStatus.textContent = '尚未上載 Review 檔';
+  flBatchSection.style.display = 'none';
+  flReviewResultSection.style.display = 'none';
   flCompareSection.style.display = 'none';
+  flBatchContent.innerHTML = '';
+  flReviewResultContent.innerHTML = '';
   flDiffResult.innerHTML = '';
 });
 
+async function flExtractOne(file, index, sideLabel) {
+  const metrics = await extractForm2Metrics(pdfjsLib, await file.arrayBuffer(), file.name);
+  const parsed = flParseForm2(metrics.text, file.name, index);
+  parsed.side = sideLabel;
+  parsed.treeId = metrics.treeId || parsed.treeId;
+  parsed.height = metrics.height || parsed.height;
+  parsed.spread = metrics.spread || parsed.spread;
+  parsed.dbh = String(metrics.dbh || parsed.dbh || '');
+  parsed.inspDate = metrics.date || parsed.inspDate;
+  parsed.date = parsed.inspDate;
+  parsed.inspTime = metrics.time || parsed.inspTime;
+  parsed.time = parsed.inspTime;
+  parsed.lastDate = metrics.last_insp_date || parsed.lastDate;
+  parsed.officer = metrics.officer || parsed.officer;
+  parsed.fileRef = metrics.file_ref || parsed.fileRef;
+  parsed.triage = metrics.triage || parsed.triage;
+  parsed.species = metrics.species || parsed.species;
+  parsed.targets = metrics.targets || [];
+  parsed.risks = metrics.risks || [];
+  parsed.mitigations = metrics.mitigations || [];
+  parsed.notes = (metrics.notes && String(metrics.notes).trim()) || parsed.notes || '';
+  parsed.overallRisk = metrics.overallTreeRisk || parsed.overallRisk || '';
+  parsed.residualRisk = metrics.overallResidualRisk || parsed.residualRisk || '';
+  parsed.nextInsp = metrics.nextInspectionDate || parsed.nextInsp || '';
+  parsed.photoCaptions = metrics.photoCaptions || [];
+  parsed.checkedItems = metrics.checkedItems || [];
+  parsed.rawText = metrics.text || '';
+  parsed.searchBlob = buildForm2SearchBlob(parsed);
+  return parsed;
+}
+
 flProcessBtn.addEventListener('click', async () => {
-  if (!flFiles.length) return;
+  if (!flOldFiles.length && !flNewFiles.length) return;
   flProcessBtn.disabled = true;
   flStatus.textContent = '分析中...';
-  flResults = [];
-  flOverviewContent.innerHTML = '<div class="loading">正在提取並分析...</div>';
-  flOverviewSection.style.display = 'block';
+  flBatchContent.innerHTML = '<div class="loading">正在提取舊／新 Form 2...</div>';
+  flBatchSection.style.display = 'block';
+  flReviewResultSection.style.display = 'none';
+  flDiffResult.innerHTML = '';
 
-  for (let i = 0; i < flFiles.length; i++) {
-    const file = flFiles[i];
-    flStatus.textContent = `分析中 ${i+1}/${flFiles.length}：${file.name}`;
-    try {
-      const metrics = await extractForm2Metrics(pdfjsLib, await file.arrayBuffer(), file.name);
-      const parsed = flParseForm2(metrics.text, file.name, i+1);
-      parsed.treeId = metrics.treeId || parsed.treeId;
-      parsed.height = metrics.height || parsed.height;
-      parsed.spread = metrics.spread || parsed.spread;
-      parsed.dbh = String(metrics.dbh || parsed.dbh || '');
-      parsed.inspDate = metrics.date || parsed.inspDate;
-      parsed.inspTime = metrics.time || parsed.inspTime;
-      parsed.lastDate = metrics.last_insp_date || parsed.lastDate;
-      parsed.officer = metrics.officer || parsed.officer;
-      parsed.fileRef = metrics.file_ref || parsed.fileRef;
-      parsed.triage = metrics.triage || parsed.triage;
-      parsed.species = metrics.species || parsed.species;
-      flResults.push(parsed);
-    } catch (err) {
-      flResults.push({ filename: file.name, index: i+1, error: err.message });
-    }
+  // Merge paste with uploaded review (paste wins on duplicate Tree ID by appending unique IDs from paste after file)
+  const pasted = parseReviewRowsFromText(flReviewPaste.value || '');
+  if (pasted.length) {
+    const map = new Map(flReviewRows.map((r) => [normalizeTreeIdKey(r.treeId), r]));
+    for (const row of pasted) map.set(normalizeTreeIdKey(row.treeId), row);
+    flReviewRows = [...map.values()];
   }
 
-  flResults = sortForm2Records(flResults);
-  flResults.forEach((r, i) => { r.index = i + 1; });
-  flStatus.textContent = `完成！共 ${flResults.length} 份報告`;
-  flProcessBtn.disabled = false;
-  flRenderOverview();
+  flOldResults = [];
+  flNewResults = [];
+  try {
+    for (let i = 0; i < flOldFiles.length; i++) {
+      const file = flOldFiles[i];
+      flStatus.textContent = `分析舊 Form ${i + 1}/${flOldFiles.length}：${file.name}`;
+      try {
+        flOldResults.push(await flExtractOne(file, i + 1, 'old'));
+      } catch (err) {
+        flOldResults.push({ filename: file.name, index: i + 1, side: 'old', error: err.message, treeId: '' });
+      }
+    }
+    for (let i = 0; i < flNewFiles.length; i++) {
+      const file = flNewFiles[i];
+      flStatus.textContent = `分析新 Form ${i + 1}/${flNewFiles.length}：${file.name}`;
+      try {
+        flNewResults.push(await flExtractOne(file, i + 1, 'new'));
+      } catch (err) {
+        flNewResults.push({ filename: file.name, index: i + 1, side: 'new', error: err.message, treeId: '' });
+      }
+    }
+  } finally {
+    flProcessBtn.disabled = false;
+    flUpdateProcessEnabled();
+  }
+
+  flOldResults = sortForm2Records(flOldResults);
+  flNewResults = sortForm2Records(flNewResults);
+  flOldResults.forEach((r, i) => { r.index = i + 1; });
+  flNewResults.forEach((r, i) => { r.index = i + 1; });
+
+  flMerged = mergeOldNewByTreeId(
+    flOldResults.filter((r) => !r.error),
+    flNewResults.filter((r) => !r.error)
+  );
+
+  const both = flMerged.filter((p) => p.status === '兩邊都有').length;
+  const onlyOld = flMerged.filter((p) => p.status === '只有舊').length;
+  const onlyNew = flMerged.filter((p) => p.status === '只有新').length;
+  const changed = flMerged.filter((p) => p.changed === true).length;
+  flStatus.textContent = `完成：舊 ${flOldResults.length}、新 ${flNewResults.length}；配對 ${both}（有改動 ${changed}）、只有舊 ${onlyOld}、只有新 ${onlyNew}`;
+
+  flRenderBatch();
+  flRenderReviewFollowUp();
   flPopulateSelectors();
   flCompareSection.style.display = 'block';
 });
@@ -663,107 +847,177 @@ function flParseForm2(text, filename, index) {
   };
 }
 
-function flRenderOverview() {
-  const quota = summarizeDailyOfficerCounts(flResults.map(quotaRecord));
-  let html = `<div class="summary-box">共 <strong>${flResults.length}</strong> 份報告已分析。</div>`;
+function flStatusBadge(status) {
+  if (status === '兩邊都有') return '<span class="badge-ok">兩邊都有</span>';
+  if (status === '只有舊') return '<span class="badge-miss">只有舊</span>';
+  return '<span class="badge-partial">只有新</span>';
+}
+
+function flChangedBadge(pair) {
+  if (pair.status !== '兩邊都有') return '<span class="badge-miss">—</span>';
+  if (pair.changed) return `<span class="badge-diff">有差異（${pair.diffCount}）</span>`;
+  return '<span class="badge-same">相同</span>';
+}
+
+function flRenderFieldDiffTable(oldRec, newRec, opts = {}) {
+  const fields = opts.fields || FORM2_COMPARE_FIELDS;
+  const onlyDiffs = Boolean(opts.onlyDiffs);
+  let html = '<table><thead><tr><th>欄位</th><th>舊 Form 2</th><th>新 Form 2</th></tr></thead><tbody>';
+  let shown = 0;
+  for (const [label, key] of fields) {
+    const va = form2CompareFieldValue(oldRec, key);
+    const vb = form2CompareFieldValue(newRec, key);
+    const different = form2FieldValuesDiffer(key, va, vb);
+    if (onlyDiffs && !different) continue;
+    shown += 1;
+    html += `<tr class="${different ? 'diff-row' : ''}">
+      <td>${escapeHtml(label)}${different ? ' <span class="badge-diff">不同</span>' : ''}</td>
+      <td style="white-space:pre-wrap;">${escapeHtml(va) || '-'}</td>
+      <td style="white-space:pre-wrap;">${escapeHtml(vb) || '-'}</td>
+    </tr>`;
+  }
+  if (!shown) html += '<tr><td colspan="3">沒有欄位差異</td></tr>';
+  html += '</tbody></table>';
+  return html;
+}
+
+function flRenderBatch() {
+  const quota = summarizeDailyOfficerCounts([
+    ...flOldResults.map(quotaRecord),
+    ...flNewResults.map(quotaRecord),
+  ]);
+  const both = flMerged.filter((p) => p.status === '兩邊都有').length;
+  const changed = flMerged.filter((p) => p.changed === true).length;
+  let html = `<div class="summary-box">按樹木號碼配對：共 <strong>${flMerged.length}</strong> 個 ID；兩邊都有 <strong>${both}</strong>（有差異 <strong>${changed}</strong>）。點開可睇完整欄位差異（黃色＝不同）。</div>`;
   html += renderDailyQuotaSummaryHtml(quota, escapeHtml);
   html += `<table><thead><tr>
-    <th>#</th><th>檔名</th><th>Tree ID</th><th>樹種</th><th>巡查日期及時間</th><th>人員</th>
-    <th>樹高 (m)</th><th>樹冠闊度 (m)</th><th>Aggregated DBH (mm)</th><th>分流顏色</th>
-    <th>失敗可能性</th><th>整體風險</th><th>下次檢查</th>
+    <th>Tree ID</th><th>狀態</th><th>差異</th>
+    <th>舊檔</th><th>新檔</th><th>舊日期</th><th>新日期</th><th>詳細</th>
   </tr></thead><tbody>`;
-  flResults.forEach(r => {
-    const over = isOverLimitRecord(quota, r.officer, r.inspDate);
-    const rowClass = over ? 'overlimit-row' : '';
-    if (r.error) {
-      html += `<tr class="${rowClass}"><td>${r.index}</td><td>${escapeHtml(r.filename)}</td><td colspan="11" style="color:red">提取失敗</td></tr>`;
-      return;
-    }
-    const fail = [r.failure1, r.failure2].filter(Boolean).join(' / ') || '-';
-    html += `<tr class="${rowClass}">
-      <td><strong>${r.index}</strong></td>
-      <td>${escapeHtml(r.filename)}</td>
-      <td>${escapeHtml(r.treeId || '-')}</td>
-      <td>${escapeHtml(r.species || '-')}</td>
-      <td>${escapeHtml(formatInspDateTime(r) || '-')}</td>
-      <td>${escapeHtml(r.officer || '-')}${over ? ' <span class="badge-conflict">超限</span>' : ''}</td>
-      <td>${escapeHtml(r.height || '-')}</td>
-      <td>${escapeHtml(r.spread || '-')}</td>
-      <td>${escapeHtml(r.dbh || '-')}</td>
-      <td>${escapeHtml(r.triage || '-')}</td>
-      <td>${escapeHtml(fail)}</td>
-      <td>${escapeHtml(r.overallRisk || '-')}</td>
-      <td>${escapeHtml(r.nextInsp || '-')}</td>
+
+  flMerged.forEach((pair, idx) => {
+    const oldName = pair.old ? pair.old.filename : '—';
+    const newName = pair.new ? pair.new.filename : '—';
+    const oldDate = pair.old ? (formatInspDateTime(pair.old) || '-') : '—';
+    const newDate = pair.new ? (formatInspDateTime(pair.new) || '-') : '—';
+    const multi = [];
+    if (pair.oldCount > 1) multi.push(`舊×${pair.oldCount}`);
+    if (pair.newCount > 1) multi.push(`新×${pair.newCount}`);
+    html += `<tr class="${pair.changed ? 'diff-row' : ''}">
+      <td><strong>${escapeHtml(pair.treeId)}</strong>${multi.length ? `<div class="side-label">${escapeHtml(multi.join(' · '))}</div>` : ''}</td>
+      <td>${flStatusBadge(pair.status)}</td>
+      <td>${flChangedBadge(pair)}</td>
+      <td>${escapeHtml(oldName)}</td>
+      <td>${escapeHtml(newName)}</td>
+      <td>${escapeHtml(oldDate)}</td>
+      <td>${escapeHtml(newDate)}</td>
+      <td>${pair.status === '兩邊都有' ? `<button type="button" class="secondary fl-open-diff" data-idx="${idx}">展開差異</button>` : '—'}</td>
     </tr>`;
   });
   html += '</tbody></table>';
-  flOverviewContent.innerHTML = html;
+
+  // Expandable diffs for all matched pairs
+  html += '<div style="margin-top:14px;">';
+  flMerged.forEach((pair, idx) => {
+    if (pair.status !== '兩邊都有') return;
+    html += `<details class="fl-pair-diff" id="fl-diff-${idx}">
+      <summary>${escapeHtml(pair.treeId)} — ${pair.changed ? `有差異（${pair.diffCount} 欄）` : '欄位相同'} · ${escapeHtml(pair.old.filename)} → ${escapeHtml(pair.new.filename)}</summary>
+      <div class="diff-body">${flRenderFieldDiffTable(pair.old, pair.new)}</div>
+    </details>`;
+  });
+  html += '</div>';
+
+  flBatchContent.innerHTML = html;
+  flBatchContent.querySelectorAll('.fl-open-diff').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const el = document.getElementById(`fl-diff-${btn.dataset.idx}`);
+      if (!el) return;
+      el.open = true;
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  });
+}
+
+function flPhraseBadge(status) {
+  if (status === '有出現') return '<span class="badge-ok">有出現</span>';
+  if (status === '部分出現') return '<span class="badge-partial">部分出現</span>';
+  if (status === '未見') return '<span class="badge-conflict">未見</span>';
+  if (status === '無新 Form') return '<span class="badge-miss">無新 Form</span>';
+  if (status === '無片語') return '<span class="badge-miss">無片語</span>';
+  return `<span class="badge-miss">${escapeHtml(status)}</span>`;
+}
+
+function flFormChangeBadge(status) {
+  if (status === '有改動') return '<span class="badge-diff">有改動</span>';
+  if (status === '無改動') return '<span class="badge-same">無改動</span>';
+  if (status === '缺 Form 2') return '<span class="badge-miss">缺 Form 2</span>';
+  if (status === '只有舊') return '<span class="badge-miss">只有舊</span>';
+  if (status === '只有新') return '<span class="badge-partial">只有新</span>';
+  return `<span class="badge-miss">${escapeHtml(status)}</span>`;
+}
+
+function flRenderReviewFollowUp() {
+  if (!flReviewRows.length) {
+    flReviewResultSection.style.display = 'none';
+    flReviewResultContent.innerHTML = '';
+    return;
+  }
+  const rows = evaluateReviewFollowUp(flReviewRows, flMerged);
+  let html = `<div class="summary-box">Review 共 <strong>${rows.length}</strong> 行。Form 2 改動＝舊／新欄位有冇差異；跟進＝Review 片語有冇（不分大小寫）出現喺<strong>新</strong> Form 2 抽出文字（備註／目標物／佔用率／地形相關勾選／相片說明等）。</div>`;
+  html += `<table><thead><tr>
+    <th>Tree ID</th><th>Review 說明</th><th>抽出片語</th><th>Form 2 有冇改</th><th>新 Form 跟進</th>
+  </tr></thead><tbody>`;
+  for (const row of rows) {
+    const phraseBits = (row.phraseDetail?.results || row.phrases.map((p) => ({ phrase: p, found: false })))
+      .map((r) => `${r.found ? '✓' : '✗'} ${escapeHtml(r.phrase)}`)
+      .join('<br>') || '—';
+    html += `<tr>
+      <td><strong>${escapeHtml(row.treeId)}</strong></td>
+      <td style="white-space:pre-wrap;">${escapeHtml(row.reviewText) || '—'}</td>
+      <td style="font-size:0.78rem;">${phraseBits}</td>
+      <td>${flFormChangeBadge(row.formChange)}</td>
+      <td>${flPhraseBadge(row.phraseStatus)}</td>
+    </tr>`;
+  }
+  html += '</tbody></table>';
+  flReviewResultContent.innerHTML = html;
+  flReviewResultSection.style.display = 'block';
+}
+
+function flAllResultsForSelect() {
+  return [
+    ...flOldResults.map((r) => ({ ...r, _labelSide: '舊' })),
+    ...flNewResults.map((r) => ({ ...r, _labelSide: '新' })),
+  ];
 }
 
 function flPopulateSelectors() {
-  const opts = flResults.map((r, i) => {
-    const label = `${r.index}. ${r.treeId || '無ID'} | ${formatInspDateTime(r) || '?'} | ${r.filename}`;
+  const all = flAllResultsForSelect();
+  const opts = all.map((r, i) => {
+    const label = `${r._labelSide} #${r.index} ${r.treeId || '無ID'} | ${formatInspDateTime(r) || '?'} | ${r.filename}${r.error ? ' (失敗)' : ''}`;
     return `<option value="${i}">${escapeHtml(label)}</option>`;
   }).join('');
   flSelA.innerHTML = opts;
   flSelB.innerHTML = opts;
-  if (flResults.length >= 2) { flSelA.value = 0; flSelB.value = 1; }
+  // Prefer first old vs first new when possible
+  const firstOld = all.findIndex((r) => r._labelSide === '舊' && !r.error);
+  const firstNew = all.findIndex((r) => r._labelSide === '新' && !r.error);
+  if (firstOld >= 0) flSelA.value = firstOld;
+  if (firstNew >= 0) flSelB.value = firstNew;
+  else if (all.length >= 2) { flSelA.value = 0; flSelB.value = 1; }
 }
 
 document.getElementById('flDoCompare').addEventListener('click', () => {
-  const a = flResults[flSelA.value];
-  const b = flResults[flSelB.value];
+  const all = flAllResultsForSelect();
+  const a = all[flSelA.value];
+  const b = all[flSelB.value];
   if (!a || !b || a.error || b.error) {
     flDiffResult.innerHTML = '<div style="color:red">其中一份報告提取失敗，無法完整對比</div>';
     return;
   }
-
-  const fields = [
-    ['編號', 'index'],
-    ['檔名', 'filename'],
-    ['Tree ID', 'treeId'],
-    ['樹種', 'species'],
-    ['DBH (mm)', 'dbh'],
-    ['樹高 (m)', 'height'],
-    ['樹冠闊度 (m)', 'spread'],
-    ['樹幹數目', 'trunks'],
-    ['分流顏色', 'triage'],
-    ['巡查日期', 'inspDate'],
-    ['巡查時間', 'inspTime'],
-    ['上次巡查日期', 'lastDate'],
-    ['巡查人員', 'officer'],
-    ['檔案編號', 'fileRef'],
-    ['合約編號', 'contract'],
-    ['巡查用時 (hr)', 'timeSpent'],
-    ['巡查週期', 'frequency'],
-    ['失敗可能性 Target 1', 'failure1'],
-    ['失敗可能性 Target 2', 'failure2'],
-    ['Failure and Impact Target 1', 'fi1'],
-    ['Failure and Impact Target 2', 'fi2'],
-    ['整體風險評級', 'overallRisk'],
-    ['剩餘風險', 'residualRisk'],
-    ['緩減措施', 'mitigation'],
-    ['下次檢查日期', 'nextInsp'],
-    ['地點', 'location'],
-    ['地區', 'district'],
-    ['備註', 'notes']
-  ];
-
-  let html = `<div class="summary-box">完整對比（所有欄位）：<strong>#${a.index} ${escapeHtml(a.filename)}</strong>　vs　<strong>#${b.index} ${escapeHtml(b.filename)}</strong><br>
+  let html = `<div class="summary-box">完整對比（所有欄位）：<strong>${escapeHtml(a._labelSide)} #${a.index} ${escapeHtml(a.filename)}</strong>　vs　<strong>${escapeHtml(b._labelSide)} #${b.index} ${escapeHtml(b.filename)}</strong><br>
   <span style="font-size:0.85rem;">黃色底 = 不同　｜　所有欄位都會顯示</span></div>`;
-  html += '<table><thead><tr><th>欄位</th><th>報告 A</th><th>報告 B</th></tr></thead><tbody>';
-
-  fields.forEach(([label, key]) => {
-    const va = (a[key] || '').toString().trim();
-    const vb = (b[key] || '').toString().trim();
-    const different = key === 'species' ? !speciesScientificNamesMatch(va, vb) : va !== vb;
-    html += `<tr class="${different ? 'diff-row' : ''}">
-      <td>${label}${different ? ' <span class="badge-diff">不同</span>' : ''}</td>
-      <td>${escapeHtml(va) || '-'}</td>
-      <td>${escapeHtml(vb) || '-'}</td>
-    </tr>`;
-  });
-  html += '</tbody></table>';
+  html += flRenderFieldDiffTable(a, b);
   flDiffResult.innerHTML = html;
 });
 

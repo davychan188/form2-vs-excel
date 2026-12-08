@@ -1531,6 +1531,373 @@ export function sortForm2Records(records) {
   return [...(records || [])].sort(compareForm2Records);
 }
 
+/** Trim + uppercase Tree ID key for matching across old/new/review. */
+export function normalizeTreeIdKey(treeId) {
+  return String(treeId ?? '').trim().toUpperCase();
+}
+
+function captionTextOf(c) {
+  if (c == null) return '';
+  if (typeof c === 'string') return c;
+  return String(c.caption ?? c.text ?? '').trim();
+}
+
+function stringifyTargetRows(targets) {
+  return (targets || [])
+    .map((t) => [t?.no, t?.description, t?.zone, t?.occupancy, t?.remove, t?.restrict].map((x) => String(x ?? '').trim()).join('|'))
+    .join('\n');
+}
+
+function stringifyRiskRows(risks) {
+  return (risks || [])
+    .map((r) => Object.values(r || {}).map((x) => String(x ?? '').trim()).join('|'))
+    .join('\n');
+}
+
+function stringifyMitigationRows(mits) {
+  return (mits || [])
+    .map((m) => Object.values(m || {}).map((x) => String(x ?? '').trim()).join('|'))
+    .join('\n');
+}
+
+function stringifyCaptions(captions) {
+  return filterDisplayPhotoCaptions(captions || [])
+    .map((c) => captionTextOf(c))
+    .filter(Boolean)
+    .join('\n');
+}
+
+function stringifyChecked(items) {
+  return filterDisplayCheckedItems(items || [])
+    .map((it) => `${String(it?.section || '').trim()}|${String(it?.label || '').trim()}`)
+    .filter((s) => s !== '|')
+    .join('\n');
+}
+
+/** Scalar / structured fields used for old-vs-new full-field compare. */
+export const FORM2_COMPARE_FIELDS = [
+  ['Tree ID', 'treeId'],
+  ['樹種', 'species'],
+  ['DBH (mm)', 'dbh'],
+  ['樹高 (m)', 'height'],
+  ['樹冠闊度 (m)', 'spread'],
+  ['樹幹數目', 'trunks'],
+  ['分流顏色', 'triage'],
+  ['巡查日期', 'inspDate'],
+  ['巡查時間', 'inspTime'],
+  ['上次巡查日期', 'lastDate'],
+  ['巡查人員', 'officer'],
+  ['檔案編號', 'fileRef'],
+  ['合約編號', 'contract'],
+  ['巡查用時 (hr)', 'timeSpent'],
+  ['巡查週期', 'frequency'],
+  ['失敗可能性 Target 1', 'failure1'],
+  ['失敗可能性 Target 2', 'failure2'],
+  ['Failure and Impact Target 1', 'fi1'],
+  ['Failure and Impact Target 2', 'fi2'],
+  ['整體風險評級', 'overallRisk'],
+  ['剩餘風險', 'residualRisk'],
+  ['緩減措施（摘要）', 'mitigation'],
+  ['下次檢查日期', 'nextInsp'],
+  ['地點', 'location'],
+  ['地區', 'district'],
+  ['備註', 'notes'],
+  ['目標物評估', '_targets'],
+  ['風險類別', '_risks'],
+  ['緩減措施表', '_mitigations'],
+  ['已勾選項目', '_checked'],
+  ['相片說明', '_captions'],
+];
+
+/** Resolve a compare-field value (including structured _* keys). */
+export function form2CompareFieldValue(rec, key) {
+  if (!rec) return '';
+  if (key === '_targets') return stringifyTargetRows(rec.targets);
+  if (key === '_risks') return stringifyRiskRows(rec.risks);
+  if (key === '_mitigations') return stringifyMitigationRows(rec.mitigations);
+  if (key === '_checked') return stringifyChecked(rec.checkedItems);
+  if (key === '_captions') return stringifyCaptions(rec.photoCaptions);
+  if (key === 'inspDate') return String(rec.inspDate || rec.date || '').trim();
+  if (key === 'inspTime') return String(rec.inspTime || rec.time || '').trim();
+  if (key === 'lastDate') return String(rec.lastDate || rec.last_insp_date || '').trim();
+  if (key === 'fileRef') return String(rec.fileRef || rec.file_ref || '').trim();
+  if (key === 'overallRisk') return String(rec.overallRisk || rec.overallTreeRisk || '').trim();
+  if (key === 'residualRisk') return String(rec.residualRisk || rec.overallResidualRisk || '').trim();
+  if (key === 'nextInsp') return String(rec.nextInsp || rec.nextInspectionDate || '').trim();
+  if (key === 'notes') return String(rec.notes || rec.notesFull || '').trim();
+  return String(rec[key] ?? '').trim();
+}
+
+/** True when two field values differ (species uses scientific-name match). */
+export function form2FieldValuesDiffer(key, aVal, bVal) {
+  const va = String(aVal ?? '').trim();
+  const vb = String(bVal ?? '').trim();
+  if (key === 'species') return !speciesScientificNamesMatch(va, vb);
+  return va !== vb;
+}
+
+/**
+ * Count differing fields between two Form 2 records.
+ * @returns {{diffCount: number, sameCount: number, diffs: Array<{label:string,key:string,old:string,new:string}>}}
+ */
+export function countForm2FieldDiffs(oldRec, newRec, fields = FORM2_COMPARE_FIELDS) {
+  const diffs = [];
+  let sameCount = 0;
+  for (const [label, key] of fields || []) {
+    if (key === 'index' || key === 'filename') continue;
+    const va = form2CompareFieldValue(oldRec, key);
+    const vb = form2CompareFieldValue(newRec, key);
+    if (form2FieldValuesDiffer(key, va, vb)) diffs.push({ label, key, old: va, new: vb });
+    else sameCount += 1;
+  }
+  return { diffCount: diffs.length, sameCount, diffs };
+}
+
+function indexRecordsByTreeId(records) {
+  const map = new Map();
+  for (const rec of sortForm2Records(records || [])) {
+    const id = normalizeTreeIdKey(recordTreeId(rec));
+    if (!isUsableTreeId(id)) continue;
+    if (!map.has(id)) map.set(id, []);
+    map.get(id).push(rec);
+  }
+  return map;
+}
+
+/**
+ * Match old vs new Form 2 lists by normalized Tree ID (natural sort).
+ * When one side has multiple PDFs for the same ID, the last after sortForm2Records is used
+ * as the primary pair (latest inspection date when dates exist), with counts retained.
+ */
+export function mergeOldNewByTreeId(oldRecords, newRecords) {
+  const oldMap = indexRecordsByTreeId(oldRecords);
+  const newMap = indexRecordsByTreeId(newRecords);
+  const allIds = [...new Set([...oldMap.keys(), ...newMap.keys()])];
+  allIds.sort(compareDeptTreeIds);
+  return allIds.map((id) => {
+    const oldList = oldMap.get(id) || [];
+    const newList = newMap.get(id) || [];
+    const oldRec = oldList.length ? oldList[oldList.length - 1] : null;
+    const newRec = newList.length ? newList[newList.length - 1] : null;
+    let status = '只有新';
+    if (oldRec && newRec) status = '兩邊都有';
+    else if (oldRec) status = '只有舊';
+    let changed = null;
+    let diffSummary = null;
+    if (oldRec && newRec) {
+      diffSummary = countForm2FieldDiffs(oldRec, newRec);
+      changed = diffSummary.diffCount > 0;
+    }
+    return {
+      treeId: id,
+      status,
+      old: oldRec,
+      new: newRec,
+      oldCount: oldList.length,
+      newCount: newList.length,
+      changed,
+      diffCount: diffSummary ? diffSummary.diffCount : null,
+      diffSummary,
+    };
+  });
+}
+
+/**
+ * Build a lowercase search blob from extracted Form 2 text areas
+ * (notes, targets, risks, mitigations, captions, checked labels, raw text).
+ */
+export function buildForm2SearchBlob(rec) {
+  if (!rec) return '';
+  if (rec.searchBlob) return String(rec.searchBlob);
+  const parts = [];
+  const push = (v) => {
+    const s = String(v ?? '').trim();
+    if (s) parts.push(s);
+  };
+  push(rec.notes);
+  push(rec.notesFull);
+  push(rec.mitigation);
+  push(rec.location);
+  push(rec.district);
+  push(rec.overallRisk || rec.overallTreeRisk);
+  push(rec.residualRisk || rec.overallResidualRisk);
+  push(rec.rawText || rec.text || rec.raw);
+  for (const t of rec.targets || []) {
+    push(t.description);
+    push(t.zone);
+    push(t.occupancy);
+    push(t.remove);
+    push(t.restrict);
+  }
+  for (const r of rec.risks || []) {
+    for (const v of Object.values(r || {})) push(v);
+  }
+  for (const m of rec.mitigations || []) {
+    for (const v of Object.values(m || {})) push(v);
+  }
+  for (const c of filterDisplayPhotoCaptions(rec.photoCaptions || [])) push(captionTextOf(c));
+  for (const it of filterDisplayCheckedItems(rec.checkedItems || [])) {
+    push(it.section);
+    push(it.label);
+  }
+  return parts.join('\n').toLowerCase();
+}
+
+/**
+ * Tokenize review free-text into distinctive phrases.
+ * Strips a leading "Review ", splits on separators / known heads, keeps length ≥ 4.
+ */
+export function tokenizeReviewPhrases(reviewText) {
+  let s = String(reviewText ?? '').replace(/\s+/g, ' ').trim();
+  if (!s) return [];
+  s = s.replace(/^Review\s+/i, '').trim();
+  if (!s) return [];
+
+  const parts = s
+    .split(
+      /\s*(?:[\n|;•]+|(?=Topography\s*:)|(?=\breview\s+remarks\b)|(?=\bTarget\s+occupancy\b)|(?=\bbuttress\s+root\b))/i
+    )
+    .map((x) => x.trim())
+    .filter(Boolean);
+
+  const phrases = [];
+  for (const part of parts) {
+    const colon = part.match(/^([^:]{2,60}):\s*(.+)$/);
+    if (colon) {
+      const label = colon[1].trim();
+      const after = colon[2].trim();
+      if (after.length >= 4) {
+        phrases.push(`${label}: ${after}`);
+        phrases.push(after);
+      } else if (part.length >= 4) {
+        phrases.push(part);
+      }
+      continue;
+    }
+    if (part.length >= 4) phrases.push(part);
+  }
+
+  // If still a single very long blob with no useful splits, keep whole string only.
+  if (!phrases.length && s.length >= 4) phrases.push(s);
+
+  const seen = new Set();
+  const out = [];
+  for (const p of phrases) {
+    const k = p.toLowerCase();
+    if (seen.has(k)) continue;
+    // Drop ultra-generic leftovers / bare labels
+    if (/^(remarks?|target|occasional|review)$/i.test(p)) continue;
+    if (/^[^:]+:\s*$/.test(p)) continue;
+    seen.add(k);
+    out.push(p);
+  }
+  return out;
+}
+
+/**
+ * Case-insensitive presence of review phrases in a Form 2 search blob.
+ * @returns {{status: string, foundCount: number, total: number, results: Array<{phrase:string,found:boolean}>}}
+ */
+export function reviewPhrasesInBlob(phrases, blob) {
+  const list = Array.isArray(phrases) ? phrases : [];
+  const hay = String(blob ?? '').toLowerCase();
+  const results = list.map((p) => {
+    const phrase = String(p ?? '').trim();
+    return { phrase, found: Boolean(phrase) && hay.includes(phrase.toLowerCase()) };
+  });
+  const foundCount = results.filter((r) => r.found).length;
+  let status = '無片語';
+  if (list.length) {
+    if (foundCount === list.length) status = '有出現';
+    else if (foundCount === 0) status = '未見';
+    else status = '部分出現';
+  }
+  return { status, foundCount, total: list.length, results };
+}
+
+function looksLikeTreeIdCell(value) {
+  const s = String(value ?? '').trim();
+  if (!s || /^(樹木號碼|tree\s*id|dept\.?\s*tree|tree\s*no)/i.test(s)) return false;
+  // Require a Dept. Tree ID style token (…-T1234) or clear prefix+digits.
+  if (/[A-Za-z]{1,12}[-_]?\d*[-_]?T\d+/i.test(s)) return true;
+  const parsed = parseDeptTreeId(s);
+  return Boolean(parsed && parsed.number != null && parsed.prefix);
+}
+
+/**
+ * Parse pasted review text: col1 Tree ID, col2 remarks (tab / | / ， / comma).
+ * Header row optional.
+ */
+export function parseReviewRowsFromText(text) {
+  const rows = [];
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const m =
+      trimmed.match(/^([A-Za-z0-9._\-\/]+)\s*[\t|｜]\s*(.*)$/) ||
+      trimmed.match(/^([A-Za-z0-9._\-\/]+)\s*[，,]\s+(.+)$/) ||
+      trimmed.match(/^([A-Za-z]{1,12}[-_]?\d*[-_]?T\d+)\s+(.+)$/i);
+    if (!m) continue;
+    if (!looksLikeTreeIdCell(m[1])) continue;
+    rows.push({ treeId: normalizeTreeIdKey(m[1]), text: String(m[2] ?? '').trim() });
+  }
+  return rows;
+}
+
+/**
+ * Parse Excel/CSV AOA for review rows (col1 Tree ID, col2 text). Header optional.
+ */
+export function parseReviewRowsFromAoa(aoa) {
+  const rows = [];
+  for (const row of aoa || []) {
+    if (!row || !row.length) continue;
+    const c0 = String(row[0] ?? '').trim();
+    const c1 = row.length > 1 ? String(row[1] ?? '').trim() : '';
+    if (!looksLikeTreeIdCell(c0)) continue;
+    rows.push({ treeId: normalizeTreeIdKey(c0), text: c1 });
+  }
+  return rows;
+}
+
+/**
+ * Per review row: Form 2 change status + whether phrases appear in the **new** Form 2 blob.
+ */
+export function evaluateReviewFollowUp(reviewRows, mergedPairs) {
+  const byId = new Map((mergedPairs || []).map((p) => [normalizeTreeIdKey(p.treeId), p]));
+  return (reviewRows || []).map((rr) => {
+    const treeId = normalizeTreeIdKey(rr.treeId);
+    const phrases = tokenizeReviewPhrases(rr.text);
+    const pair = byId.get(treeId) || null;
+    let formChange = '缺 Form 2';
+    let phraseStatus = '無新 Form';
+    let phraseDetail = null;
+    if (pair) {
+      if (pair.status === '兩邊都有') {
+        formChange = pair.changed ? '有改動' : '無改動';
+        phraseDetail = reviewPhrasesInBlob(phrases, buildForm2SearchBlob(pair.new));
+        phraseStatus = phraseDetail.status;
+      } else if (pair.status === '只有新') {
+        formChange = '只有新';
+        phraseDetail = reviewPhrasesInBlob(phrases, buildForm2SearchBlob(pair.new));
+        phraseStatus = phraseDetail.status;
+      } else if (pair.status === '只有舊') {
+        formChange = '只有舊';
+        phraseStatus = '無新 Form';
+      }
+    }
+    return {
+      treeId,
+      reviewText: String(rr.text ?? ''),
+      phrases,
+      formChange,
+      phraseStatus,
+      phraseDetail,
+      pair,
+    };
+  });
+}
+
+
 function firstDisplaySpelling(raw) {
   return String(raw ?? '').trim();
 }
