@@ -105,3 +105,41 @@ export function buildCheckedItemsWorkbookData(records) {
     ],
   };
 }
+
+/**
+ * Dedicated 「樹木號碼 + 相片說明」 workbook: one sheet, one row per displayed caption.
+ * Records are sorted with sortForm2Records; captions use filterDisplayPhotoCaptions.
+ * A Form 2 with no displayed captions is omitted (no blank row).
+ * Filename and File Ref. columns keep the same Tree ID from different PDFs distinguishable.
+ */
+export const TREE_ID_CAPTIONS_XLSX_FILENAME = 'Form2_TreeID_Photo_Captions.xlsx';
+export const TREE_ID_CAPTIONS_SHEET_NAME = '樹木號碼＋相片說明';
+
+const TREE_ID_CAPTION_HEADERS = [
+  '樹木號碼 (Dept. Tree ID)',
+  '相片說明',
+  'Filename 檔名',
+  'File Ref. 檔案編號',
+];
+
+export function buildTreeIdPhotoCaptionsWorkbookData(records) {
+  const list = sortForm2Records(Array.isArray(records) ? records : records ? [records] : []);
+  const aoa = [TREE_ID_CAPTION_HEADERS.slice()];
+  for (const rec of list) {
+    const caps = filterDisplayPhotoCaptions(rec?.photoCaptions || []);
+    for (const c of caps) {
+      const text = String(c?.caption ?? '').trim();
+      if (!text) continue;
+      aoa.push([
+        cell(rec?.treeId || rec?.tree_id),
+        text,
+        cell(rec?.filename),
+        cell(rec?.file_ref),
+      ]);
+    }
+  }
+  return {
+    filename: TREE_ID_CAPTIONS_XLSX_FILENAME,
+    sheets: [{ name: TREE_ID_CAPTIONS_SHEET_NAME, aoa }],
+  };
+}
