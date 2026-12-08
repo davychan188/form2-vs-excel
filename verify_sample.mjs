@@ -1053,7 +1053,7 @@ assertIncludes('index interval excel quota sheet', indexHtml, "'每日份數'", 
 assertIncludes('index excel compare shows quota', indexHtml, 'renderDailyQuotaSummaryHtml(quota, escapeHtml)', failures);
 assertIncludes('index full compare shows quota', indexHtml, 'renderDailyQuotaSummaryHtml(quota, escapeHtml)', failures);
 assertIncludes('index interval shows quota first', indexHtml, 'let html = renderDailyQuotaSummaryHtml(quota, escapeHtml);', failures);
-assertIncludes('assessment tab label', indexHtml, '目標物／風險摘要', failures);
+assertIncludes('assessment tab label', indexHtml, '目標物／風險摘要＋已勾選／相片說明', failures);
 assertIncludes('assessment panel id', indexHtml, 'id="panel-assessment"', failures);
 assertIncludes('assessment word export import', indexHtml, 'buildTargetAssessmentDocx', failures);
 assertIncludes('assessment word filename', indexHtml, 'TARGET_ASSESSMENT_DOCX_FILENAME', failures);
@@ -1117,11 +1117,15 @@ assertIncludes('checked xlsx builder sorts records', checkedXlsxSrc, 'sortForm2R
 assertIncludes('checked xlsx filename', checkedXlsxSrc, 'Form2_Checked_Items_and_Photo_Captions.xlsx', failures);
 assertEqual('checked xlsx filename constant', CHECKED_ITEMS_XLSX_FILENAME, 'Form2_Checked_Items_and_Photo_Captions.xlsx', failures);
 
-assertIncludes('checked tab button', indexHtml, 'data-panel="panel-checked"', failures);
-assertIncludes('checked panel id', indexHtml, 'id="panel-checked"', failures);
-assertIncludes('checked export button', indexHtml, 'id="ckExportBtn"', failures);
+assertEqual('separate checked tab removed', indexHtml.includes('data-panel="panel-checked"'), false, failures);
+assertEqual('separate checked panel removed', indexHtml.includes('id="panel-checked"'), false, failures);
+assertIncludes('combined tab shows checked items section', indexHtml, '<h4>已勾選項目</h4>', failures);
+assertIncludes('combined tab shows photo captions section', indexHtml, '<h4>相片說明</h4>', failures);
+assertIncludes('combined checked export button', indexHtml, 'id="taExportCheckedXlsxBtn"', failures);
+assertIncludes('combined checked export label', indexHtml, '匯出已勾選／相片 Excel', failures);
+assertIncludes('combined assessment excel label', indexHtml, '匯出目標物 Excel', failures);
 assertIncludes('checked export uses helper', indexHtml, 'buildCheckedItemsWorkbookData', failures);
-assertIncludes('checked tab title', indexHtml, '已勾選項目＋相片說明', failures);
+assertIncludes('combined tab applies caption filter', indexHtml, 'filterDisplayPhotoCaptions(r.photoCaptions', failures);
 
 function labelsOf(rec) {
   return (rec?.checkedItems || []).map((c) => c.label);

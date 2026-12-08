@@ -5,8 +5,7 @@
 1. **Form 2 vs Excel** — 用 Tree ID 對比 Height／Crown Spread／Aggregated DBH／樹種／分流顏色（Excel 有對應欄才一併對比；沒有仍顯示 PDF 值）
 2. **兩份 Form 2 對比** — 完整欄位差異
 3. **巡查時間間隔** — 同一人員同日 ≥ 20 分鐘；同一巡查人員每日最多 15 份 Form 2（按巡查人員 + 巡檢日期計算，超出會標紅並列出摘要）；另檢查 Last Inspection Date；表格同 Excel 匯出亦顯示樹高、樹冠闊度、Aggregated DBH、分流顏色，並附「每日份數」工作表
-4. **目標物／風險摘要** — 批次抽出每份 Form 2 嘅 Target Assessment、Risk Categorisation、Mitigation Measures、Notes、綜合風險評級同下次檢查日期，並可匯出 Word（.docx）或 Excel（.xlsx；含摘要、Target Assessment、Risk Categorisation、Mitigation Measures 工作表）
-5. **已勾選項目＋相片說明** — 批次抽出所有已勾選（☑）項目（按章節分組）同附夾資料／相片頁說明，並可匯出 Excel（.xlsx；含摘要、已勾選項目、相片說明工作表）
+4. **目標物／風險摘要＋已勾選／相片說明** — 一次上載、一次分析，同時抽出 Target Assessment、Risk Categorisation、Mitigation Measures、Notes、綜合風險評級、下次檢查日期、已勾選（☑）項目（按章節分組）同相片說明。可匯出 Word（.docx）、目標物 Excel（`Form2_Target_Assessment_Summary.xlsx`；摘要、Target Assessment、Risk Categorisation、Mitigation Measures）同已勾選／相片 Excel（`Form2_Checked_Items_and_Photo_Captions.xlsx`；摘要、已勾選項目、相片說明）。
 
 兩份 Form 2 對比嘅總覽表同樣列出樹種、樹高、樹冠闊度、Aggregated DBH 同分流顏色。
 
