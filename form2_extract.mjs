@@ -1300,7 +1300,7 @@ export function filterDisplayPhotoCaptions(captions) {
 }
 
 
-const HIDDEN_DISPLAY_CHECKED_SECTION_RE = /Site changes|場地改變|Soil conditions|土壤情況/i;
+const HIDDEN_DISPLAY_CHECKED_SECTION_RE = /Site changes|場地改變|Soil conditions|土壤情況|Soil crack|土壤裂縫|Tree failure record|樹木倒塌記錄|Brown Root Rot|褐根病|Wildlife or nesting|野生動物或鳥巢|Cable or brace|鋼索或支架|Advanced assessment|進一步檢查|Inspection limitations|檢查限制/i;
 
 function sectionIsTreeVigor(section) {
   return /Tree vigor|茁壯程[度度]/i.test(String(section || ''));
@@ -1335,7 +1335,9 @@ function optionIsLeanNone(label) {
 
 /**
  * User-facing checked-item filter (cards + Excel). Raw checkedItems stay complete.
- * - Hide Site changes / Soil conditions entirely.
+ * - Hide entirely: Site changes, Soil conditions, Soil crack or crack behind lean,
+ *   Tree failure record, Brown Root Rot disease record, Wildlife or nesting site,
+ *   Cable or brace, Advanced assessment, Inspection limitations.
  * - Tree vigor, Wind exposure, Crown density, Crown load, Foliage, Leaf size:
  *   hide when the selected option is Normal.
  * - Lean: hide when the selected option is None／沒／沒有; show Yes and other non-None lean ticks.

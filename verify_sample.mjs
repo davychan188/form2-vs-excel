@@ -1234,7 +1234,7 @@ if (result) {
   assertEqual('FTA display hides crown load Normal', dispHas(result, /Crown load/i, /^Normal\b/i), false, failures);
   assertEqual('FTA display hides foliage Normal', dispHas(result, /^Foliage\b/i, /^Normal\b/i), false, failures);
   assertEqual('FTA display hides leaf size Normal', dispHas(result, /Leaf size/i, /^Normal\b/i), false, failures);
-  assertEqual('FTA display count', displayedChecked(result).length, 19, failures);
+  assertEqual('FTA display count', displayedChecked(result).length, 12, failures);
 }
 
 if (otResult) {
@@ -1242,7 +1242,7 @@ if (otResult) {
   assertEqual('OT-T0015 raw lean None', rawHas(otResult, /^Lean\s*傾斜/i, /^None\b/i), true, failures);
   assertEqual('OT-T0015 display hides vigor Normal', dispHas(otResult, /Tree vigor/i, /^Normal\b/i), false, failures);
   assertEqual('OT-T0015 display hides lean None', dispHas(otResult, /^Lean\s*傾斜/i, /^None\b/i), false, failures);
-  assertEqual('OT-T0015 display count', displayedChecked(otResult).length, 18, failures);
+  assertEqual('OT-T0015 display count', displayedChecked(otResult).length, 11, failures);
 }
 
 if (ot0007Result) {
@@ -1252,7 +1252,7 @@ if (ot0007Result) {
   assertEqual('OT-T0007 display lean includes 14', displayedChecked(ot0007Result).some((c) => /^Lean\s*傾斜/i.test(c.section || '') && /\b14\b/.test(c.label || '')), true, failures);
   assertEqual('OT-T0007 display crown density Sparse', dispHas(ot0007Result, /Crown density/i, /Sparse/i), true, failures);
   assertEqual('OT-T0007 display hides crown load Normal', dispHas(ot0007Result, /Crown load/i, /^Normal\b/i), false, failures);
-  assertEqual('OT-T0007 display count', displayedChecked(ot0007Result).length, 21, failures);
+  assertEqual('OT-T0007 display count', displayedChecked(ot0007Result).length, 14, failures);
 }
 
 if (ot0009Result) {
@@ -1260,7 +1260,32 @@ if (ot0009Result) {
   assertEqual('OT-T0009 raw lean None', rawHas(ot0009Result, /^Lean\s*傾斜/i, /^None\b/i), true, failures);
   assertEqual('OT-T0009 display hides vigor Normal', dispHas(ot0009Result, /Tree vigor/i, /^Normal\b/i), false, failures);
   assertEqual('OT-T0009 display hides lean None', dispHas(ot0009Result, /^Lean\s*傾斜/i, /^None\b/i), false, failures);
-  assertEqual('OT-T0009 display count', displayedChecked(ot0009Result).length, 19, failures);
+  assertEqual('OT-T0009 display count', displayedChecked(ot0009Result).length, 12, failures);
+}
+
+
+const T25_HIDDEN_SECTIONS = [
+  ['Site changes', /Site changes|場地改變/i],
+  ['Soil conditions', /Soil conditions|土壤情況/i],
+  ['Soil crack or crack behind lean', /Soil crack|土壤裂縫/i],
+  ['Tree failure record', /Tree failure record|樹木倒塌記錄/i],
+  ['Brown Root Rot disease record', /Brown Root Rot|褐根病/i],
+  ['Wildlife or nesting site', /Wildlife or nesting|野生動物或鳥巢/i],
+  ['Cable or brace', /Cable or brace|鋼索或支架/i],
+  ['Advanced assessment', /Advanced assessment|進一步檢查/i],
+  ['Inspection limitations', /Inspection limitations|檢查限制/i],
+];
+for (const [name, rec] of [['FTA-T0012', result], ['OT-T0015', otResult], ['OT-T0007', ot0007Result], ['OT-T0009', ot0009Result]]) {
+  if (!rec) continue;
+  const disp = displayedChecked(rec);
+  for (const [label, re] of T25_HIDDEN_SECTIONS) {
+    assertEqual(`${name} display hides ${label}`, disp.some((c) => re.test(c.section || '')), false, failures);
+  }
+}
+if (result) {
+  for (const [label, re] of T25_HIDDEN_SECTIONS.filter(([l]) => /Soil crack|Tree failure|Brown Root|Wildlife|Cable|Advanced|Inspection lim/.test(l))) {
+    assertEqual(`FTA raw still has ${label}`, (result.checkedItems || []).some((c) => re.test(c.section || '')), true, failures);
+  }
 }
 
 const synthetic = filterDisplayCheckedItems([
