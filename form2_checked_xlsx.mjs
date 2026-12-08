@@ -107,39 +107,61 @@ export function buildCheckedItemsWorkbookData(records) {
 }
 
 /**
- * Dedicated 「樹木號碼 + 相片說明」 workbook: one sheet, one row per displayed caption.
- * Records are sorted with sortForm2Records; captions use filterDisplayPhotoCaptions.
- * A Form 2 with no displayed captions is omitted (no blank row).
- * Filename and File Ref. columns keep the same Tree ID from different PDFs distinguishable.
+ * Dedicated 「樹木號碼 + 相片說明」 workbook: one sheet, two columns
+ * (樹木號碼, 相片說明), exactly one row per Tree ID.
+ * Records are sorted with sortForm2Records; captions use filterDisplayPhotoCaptions
+ * (applied per Form 2 before merging). Captions of the same Tree ID from all PDFs
+ * are merged into one cell, joined with newlines. Identical captions within a
+ * Tree ID are kept once (compared after trimming and collapsing whitespace).
+ * A Tree ID with no displayed captions is omitted (no blank row).
+ * No Filename / File Ref. columns.
  */
 export const TREE_ID_CAPTIONS_XLSX_FILENAME = 'Form2_TreeID_Photo_Captions.xlsx';
 export const TREE_ID_CAPTIONS_SHEET_NAME = '樹木號碼＋相片說明';
+export const TREE_ID_CAPTIONS_SEPARATOR = '\n';
 
 const TREE_ID_CAPTION_HEADERS = [
   '樹木號碼 (Dept. Tree ID)',
   '相片說明',
-  'Filename 檔名',
-  'File Ref. 檔案編號',
 ];
+
+function treeIdGroupKey(id) {
+  const s = String(id ?? '').trim();
+  return s.replace(/\s+/g, ' ').toUpperCase();
+}
+
+function captionDedupeKey(text) {
+  return text.replace(/\s+/g, ' ').trim();
+}
 
 export function buildTreeIdPhotoCaptionsWorkbookData(records) {
   const list = sortForm2Records(Array.isArray(records) ? records : records ? [records] : []);
-  const aoa = [TREE_ID_CAPTION_HEADERS.slice()];
+  const groups = new Map(); // key -> { treeId, captions: [], seen: Set }
   for (const rec of list) {
+    const rawId = cell(rec?.treeId || rec?.tree_id);
+    const id = typeof rawId === 'string' ? rawId.trim() : rawId;
+    const key = typeof id === 'string' ? treeIdGroupKey(id) : String(id);
     const caps = filterDisplayPhotoCaptions(rec?.photoCaptions || []);
     for (const c of caps) {
       const text = String(c?.caption ?? '').trim();
       if (!text) continue;
-      aoa.push([
-        cell(rec?.treeId || rec?.tree_id),
-        text,
-        cell(rec?.filename),
-        cell(rec?.file_ref),
-      ]);
+      let g = groups.get(key);
+      if (!g) {
+        g = { treeId: id, captions: [], seen: new Set() };
+        groups.set(key, g);
+      }
+      const dk = captionDedupeKey(text);
+      if (g.seen.has(dk)) continue;
+      g.seen.add(dk);
+      g.captions.push(text);
     }
+  }
+  const aoa = [TREE_ID_CAPTION_HEADERS.slice()];
+  for (const g of groups.values()) {
+    aoa.push([g.treeId, g.captions.join(TREE_ID_CAPTIONS_SEPARATOR)]);
   }
   return {
     filename: TREE_ID_CAPTIONS_XLSX_FILENAME,
-    sheets: [{ name: TREE_ID_CAPTIONS_SHEET_NAME, aoa }],
+    sheets: [{ name: TREE_ID_CAPTIONS_SHEET_NAME, aoa, cols: [{ wch: 26 }, { wch: 60 }] }],
   };
 }

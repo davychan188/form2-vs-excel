@@ -1219,30 +1219,41 @@ if (ot0007Result) {
   assertEqual('tree-caption one sheet', tcWb.sheets.length, 1, failures);
   assertEqual('tree-caption sheet name', tcWb.sheets[0].name, TREE_ID_CAPTIONS_SHEET_NAME, failures);
   const tc = tcWb.sheets[0].aoa;
-  assertEqual('tree-caption headers', tc[0].join('|'), '樹木號碼 (Dept. Tree ID)|相片說明|Filename 檔名|File Ref. 檔案編號', failures);
+  assertEqual('tree-caption headers', tc[0].join('|'), '樹木號碼 (Dept. Tree ID)|相片說明', failures);
+  assertEqual('tree-caption two columns only', tc.every((r) => r.length === 2), true, failures);
   const rows = tc.slice(1);
-  assertEqual('tree-caption rows sorted by Tree ID', [...new Set(rows.map((r) => r[0]))].join(','), ['OT-T0007', 'OT-T0009', 'OT-T0015'].filter((id) => ckInput.some((r) => r.treeId === id)).join(','), failures);
-  const expected = sortForm2Records(ckInput).flatMap((rec) =>
-    filterDisplayPhotoCaptions(rec.photoCaptions || [])
+  const rowIds = rows.map((r) => r[0]);
+  assertEqual('tree-caption one row per Tree ID', new Set(rowIds).size, rowIds.length, failures);
+  assertEqual('tree-caption rows sorted by Tree ID', rowIds.join(','), ['OT-T0007', 'OT-T0009', 'OT-T0015'].filter((id) => ckInput.some((r) => r.treeId === id)).join(','), failures);
+  const expectedById = new Map();
+  for (const rec of sortForm2Records(ckInput)) {
+    const caps = filterDisplayPhotoCaptions(rec.photoCaptions || [])
       .map((c) => String(c.caption || '').trim())
-      .filter(Boolean)
-      .map((cap) => `${rec.treeId}|${cap}|${rec.filename}`)
-  );
-  assertEqual('tree-caption rows = displayed captions, one per caption', rows.map((r) => `${r[0]}|${r[1]}|${r[2]}`).join(' || '), expected.join(' || '), failures);
+      .filter(Boolean);
+    if (!caps.length) continue;
+    const arr = expectedById.get(rec.treeId) || [];
+    for (const cap of caps) if (!arr.includes(cap)) arr.push(cap);
+    expectedById.set(rec.treeId, arr);
+  }
+  const expected = [...expectedById].map(([id, caps]) => `${id}|${caps.join('\n')}`);
+  assertEqual('tree-caption rows = one per Tree ID, merged displayed captions', rows.map((r) => `${r[0]}|${r[1]}`).join(' || '), expected.join(' || '), failures);
   if (result) {
     assertEqual('tree-caption FTA with no captions omitted', rows.some((r) => r[0] === 'FTA-T0012'), false, failures);
   }
   const generics = ['Tree location plan', 'Crown condition', 'Trunk condition', 'Root condition', 'Wholeview'];
   for (const g of generics) {
-    const hasSpecific = rows.some((r) => !generics.includes(r[1]));
-    if (hasSpecific) assertEqual(`tree-caption hides generic ${g} when specific exist`, rows.some((r) => r[1] === g), false, failures);
+    const lines = rows.flatMap((r) => String(r[1]).split('\n'));
+    const hasSpecific = lines.some((l) => !generics.includes(l));
+    if (hasSpecific) assertEqual(`tree-caption hides generic ${g} when specific exist`, lines.includes(g), false, failures);
   }
   const dupTc = buildTreeIdPhotoCaptionsWorkbookData([
-    { treeId: 'OT-T0001', filename: 'a.pdf', file_ref: 'A', photoCaptions: [{ caption: 'Exposed root' }] },
-    { treeId: 'OT-T0001', filename: 'b.pdf', file_ref: 'B', photoCaptions: [{ caption: 'Exposed root' }] },
+    { treeId: 'OT-T0001', filename: 'a.pdf', file_ref: 'A', photoCaptions: [{ caption: 'Exposed root' }, { caption: 'Dieback' }] },
+    { treeId: 'OT-T0001', filename: 'b.pdf', file_ref: 'B', photoCaptions: [{ caption: 'Exposed  root ' }, { caption: 'Cavity' }] },
   ]);
-  assertEqual('tree-caption same Tree ID in two PDFs not merged', dupTc.sheets[0].aoa.length - 1, 2, failures);
-  assertEqual('tree-caption duplicates keep own filename', dupTc.sheets[0].aoa.slice(1).map((r) => r[2]).join(','), 'a.pdf,b.pdf', failures);
+  const dupRows = dupTc.sheets[0].aoa.slice(1);
+  assertEqual('tree-caption same Tree ID in two PDFs merged into one row', dupRows.length, 1, failures);
+  assertEqual('tree-caption merged captions newline-joined, identical deduped', dupRows[0]?.[1], 'Exposed root\nDieback\nCavity', failures);
+  assertEqual('tree-caption merged row has no filename/file ref', dupRows[0]?.length, 2, failures);
   const noneTc = buildTreeIdPhotoCaptionsWorkbookData([{ treeId: 'X-T1', filename: 'x.pdf', photoCaptions: [] }]);
   assertEqual('tree-caption no captions → header only', noneTc.sheets[0].aoa.length, 1, failures);
   const genericOnly = buildTreeIdPhotoCaptionsWorkbookData([{ treeId: 'X-T2', filename: 'x2.pdf', photoCaptions: [{ caption: 'Wholeview' }] }]);
