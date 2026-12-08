@@ -61,6 +61,7 @@ const {
   normalizeTreeIdKey,
   mergeOldNewByTreeId,
   countForm2FieldDiffs,
+  compareAssessmentCheckedScope,
   buildForm2SearchBlob,
   tokenizeReviewPhrases,
   reviewPhrasesInBlob,
@@ -1507,6 +1508,42 @@ assertIncludes('xlsx uses shared caption filter', checkedXlsxSrc2, 'filterDispla
   const missing = evaluateReviewFollowUp([{ treeId: 'ZZ-T9999', text: 'Review nothing' }], merged);
   assertEqual('follow-up missing Form', missing[0].formChange, '缺 Form 2', failures);
   assertEqual('follow-up missing phraseStatus', missing[0].phraseStatus, '無新 Form', failures);
+
+  // Assessment ＋ checked scope: height-only change is NOT a change; target/checked changes are.
+  const baseA = {
+    treeId: 'FTA-T0012', height: '10', species: 'Michelia x alba', overallTreeRisk: 'Low', overallResidualRisk: 'Low', nextInspectionDate: '27/12/2026', notes: 'fair',
+    targets: [{ no: '1', description: 'People', zone: 'Within dripline', occupancy: 'Frequent', remove: 'N', restrict: 'N' }],
+    risks: [{ no: '1', treePart: 'Trunk', condition: 'Wound', partSize: '230', fallDistance: '18', failure: 'Possible', impact: 'Medium', failureAndImpact: 'Unlikely', consequences: 'Severe', riskRating: 'Low' }],
+    mitigations: [{ no: '1', treePart: 'Trunk', measures: 'Others : N/A', completionDate: '27/12/2025', residualRisk: 'Low' }],
+    checkedItems: [
+      { section: 'Site Conditions 場地狀況', label: 'Flat 平地' },
+      { section: 'Trunk Conditions 主幹狀況', label: 'Poor taper 不良漸尖生長' },
+      { section: 'Tree vigor 樹木活力', label: 'Normal 正常' },
+    ],
+  };
+  const heightOnly = { ...baseA, height: '20', species: 'Other species' };
+  const scopeH = compareAssessmentCheckedScope(baseA, heightOnly);
+  assertEqual('scope ignores height/species-only change', scopeH.changed, false, failures);
+  const mergedH = mergeOldNewByTreeId([baseA], [{ ...heightOnly, treeId: 'FTA-T0012' }]);
+  assertEqual('merge height-only changed=false', mergedH[0].changed, false, failures);
+  assertEqual('merge height-only fullDiffCount>0', mergedH[0].fullDiffCount > 0, true, failures);
+
+  const changedB = {
+    ...baseA,
+    targets: [{ ...baseA.targets[0], occupancy: 'Occasional' }],
+    checkedItems: [
+      { section: 'Trunk Conditions 主幹狀況', label: 'Poor taper 不良漸尖生長' },
+      { section: 'Site Conditions 場地狀況', label: 'Flat 平地' },
+      { section: 'Topography 地形', label: 'Raised planter 增高花槽' },
+    ],
+  };
+  const scopeC = compareAssessmentCheckedScope(baseA, changedB);
+  assertEqual('scope target occupancy changed', scopeC.targets.changed, true, failures);
+  assertEqual('scope checked added raised planter', scopeC.checked.sections.some((g) => g.added.includes('Raised planter 增高花槽')), true, failures);
+  assertEqual('scope checked order-insensitive (no removed)', scopeC.checked.removedCount, 0, failures);
+  assertEqual('scope checked ignores hidden default Normal vigor', scopeC.checked.sections.some((g) => /vigor/i.test(g.section)), false, failures);
+  assertEqual('scope changed sections', scopeC.changedSections.join(','), '目標物評估,已勾選', failures);
+  assertEqual('scope diffCount = 1 target cell + 1 added checked', scopeC.diffCount, 2, failures);
 
   assertIncludes('index dual old zone', indexHtml, 'id="flOldZone"', failures);
   assertIncludes('index dual new zone', indexHtml, 'id="flNewZone"', failures);

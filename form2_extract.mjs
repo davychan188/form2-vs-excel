@@ -1653,6 +1653,168 @@ export function countForm2FieldDiffs(oldRec, newRec, fields = FORM2_COMPARE_FIEL
   return { diffCount: diffs.length, sameCount, diffs };
 }
 
+/** Normalize text for assessment／checked compare: collapse whitespace. */
+function normScopeText(v) {
+  return String(v ?? '').replace(/\s+/g, ' ').trim();
+}
+
+const TARGET_COLS = [
+  ['no', '目標物編號'],
+  ['description', '目標物的描述 Target Description'],
+  ['zone', '目標物範圍 Target Zone'],
+  ['occupancy', '佔用率 Occupancy'],
+  ['remove', '可否移除 Remove?'],
+  ['restrict', '可否限制 Restrict?'],
+];
+const RISK_COLS = [
+  ['no', '編號'],
+  ['treePart', '樹木部分 Tree Part'],
+  ['condition', '關注狀況 Condition'],
+  ['partSize', '部位大小 (mm)'],
+  ['fallDistance', '下墜距離 (m)'],
+  ['failure', '倒塌 Failure'],
+  ['impact', '影響 Impact'],
+  ['failureAndImpact', '倒塌並影響'],
+  ['consequences', '後果'],
+  ['riskRating', '風險評級'],
+];
+const MITIGATION_COLS = [
+  ['no', '目標物編號'],
+  ['treePart', '樹木部分 Tree Part'],
+  ['measures', '緩減措施 Mitigation Measures'],
+  ['completionDate', '預算完成日期'],
+  ['residualRisk', '剩餘風險 Residual Risk'],
+];
+
+/** Scalar summary fields of 目標物／風險摘要 (assessment tab). */
+export const FORM2_ASSESSMENT_SCALAR_FIELDS = [
+  ['綜合樹木風險 Overall tree risk rating', 'overallRisk'],
+  ['綜合剩餘風險 Overall residual risk', 'residualRisk'],
+  ['下次檢查日期 Next inspection date', 'nextInsp'],
+  ['備註 Notes', 'notes'],
+];
+
+function compareRowTable(oldRows, newRows, cols) {
+  const a = oldRows || [];
+  const b = newRows || [];
+  const n = Math.max(a.length, b.length);
+  const rows = [];
+  let diffCount = 0;
+  for (let i = 0; i < n; i++) {
+    const ra = a[i];
+    const rb = b[i];
+    const cells = cols.map(([key, label]) => {
+      const va = ra ? normScopeText(ra[key]) : '';
+      const vb = rb ? normScopeText(rb[key]) : '';
+      const different = va !== vb;
+      return { key, label, old: va, new: vb, different };
+    });
+    const rowDiffs = cells.filter((c) => c.different).length;
+    let rowStatus = 'same';
+    if (!ra && rb) rowStatus = 'added';
+    else if (ra && !rb) rowStatus = 'removed';
+    else if (rowDiffs) rowStatus = 'changed';
+    diffCount += rowDiffs;
+    rows.push({ old: ra || null, new: rb || null, cells, different: rowStatus !== 'same', rowStatus });
+  }
+  return {
+    columns: cols.map(([key, label]) => ({ key, label })),
+    rows,
+    diffCount,
+    changed: diffCount > 0,
+  };
+}
+
+function checkedKey(it) {
+  return `${normScopeText(it?.section)}|${normScopeText(it?.label)}`;
+}
+
+/**
+ * Compare 已勾選 items (after filterDisplayCheckedItems, same as assessment tab)
+ * aligned by section, order-insensitive within a section.
+ */
+function compareCheckedItems(oldItems, newItems) {
+  const a = filterDisplayCheckedItems(oldItems || []);
+  const b = filterDisplayCheckedItems(newItems || []);
+  const sections = [];
+  const sectionMap = new Map();
+  const getSection = (name) => {
+    const key = normScopeText(name) || '（未分類）';
+    if (!sectionMap.has(key)) {
+      const g = { section: key, old: [], new: [], added: [], removed: [], same: [], changed: false };
+      sectionMap.set(key, g);
+      sections.push(g);
+    }
+    return sectionMap.get(key);
+  };
+  for (const it of a) getSection(it.section).old.push(normScopeText(it.label));
+  for (const it of b) getSection(it.section).new.push(normScopeText(it.label));
+
+  let added = 0;
+  let removed = 0;
+  for (const g of sections) {
+    const pool = [...g.new];
+    for (const label of g.old) {
+      const idx = pool.indexOf(label);
+      if (idx >= 0) {
+        pool.splice(idx, 1);
+        g.same.push(label);
+      } else {
+        g.removed.push(label);
+      }
+    }
+    g.added = pool;
+    g.changed = g.added.length > 0 || g.removed.length > 0;
+    added += g.added.length;
+    removed += g.removed.length;
+  }
+  return {
+    sections,
+    oldCount: a.length,
+    newCount: b.length,
+    addedCount: added,
+    removedCount: removed,
+    diffCount: added + removed,
+    changed: added + removed > 0,
+  };
+}
+
+/**
+ * Compare old vs new Form 2 using 目標物／風險摘要 + 已勾選 only:
+ * Target Assessment, Risk Categorisation, Mitigation Measures,
+ * Overall tree risk rating, Overall residual risk, Next inspection date, Notes,
+ * and display-filtered 已勾選項目. Generic metrics (height/DBH/species/dates...) are excluded.
+ */
+export function compareAssessmentCheckedScope(oldRec, newRec) {
+  const scalars = FORM2_ASSESSMENT_SCALAR_FIELDS.map(([label, key]) => {
+    const va = normScopeText(form2CompareFieldValue(oldRec, key));
+    const vb = normScopeText(form2CompareFieldValue(newRec, key));
+    return { label, key, old: va, new: vb, different: va !== vb };
+  });
+  const targets = compareRowTable(oldRec?.targets, newRec?.targets, TARGET_COLS);
+  const risks = compareRowTable(oldRec?.risks, newRec?.risks, RISK_COLS);
+  const mitigations = compareRowTable(oldRec?.mitigations, newRec?.mitigations, MITIGATION_COLS);
+  const checked = compareCheckedItems(oldRec?.checkedItems, newRec?.checkedItems);
+  const scalarDiffs = scalars.filter((s) => s.different).length;
+  const diffCount = scalarDiffs + targets.diffCount + risks.diffCount + mitigations.diffCount + checked.diffCount;
+  const changedSections = [];
+  if (targets.changed) changedSections.push('目標物評估');
+  if (risks.changed) changedSections.push('風險類別');
+  if (mitigations.changed) changedSections.push('緩減措施');
+  for (const s of scalars) if (s.different) changedSections.push(s.label.split(' ')[0]);
+  if (checked.changed) changedSections.push('已勾選');
+  return {
+    scalars,
+    targets,
+    risks,
+    mitigations,
+    checked,
+    diffCount,
+    changed: diffCount > 0,
+    changedSections,
+  };
+}
+
 function indexRecordsByTreeId(records) {
   const map = new Map();
   for (const rec of sortForm2Records(records || [])) {
@@ -1668,6 +1830,7 @@ function indexRecordsByTreeId(records) {
  * Match old vs new Form 2 lists by normalized Tree ID (natural sort).
  * When one side has multiple PDFs for the same ID, the last after sortForm2Records is used
  * as the primary pair (latest inspection date when dates exist), with counts retained.
+ * `changed` / `diffSummary` use the 目標物／風險摘要＋已勾選 scope; `fullDiffSummary` keeps all fields.
  */
 export function mergeOldNewByTreeId(oldRecords, newRecords) {
   const oldMap = indexRecordsByTreeId(oldRecords);
@@ -1684,9 +1847,11 @@ export function mergeOldNewByTreeId(oldRecords, newRecords) {
     else if (oldRec) status = '只有舊';
     let changed = null;
     let diffSummary = null;
+    let fullDiffSummary = null;
     if (oldRec && newRec) {
-      diffSummary = countForm2FieldDiffs(oldRec, newRec);
-      changed = diffSummary.diffCount > 0;
+      diffSummary = compareAssessmentCheckedScope(oldRec, newRec);
+      changed = diffSummary.changed;
+      fullDiffSummary = countForm2FieldDiffs(oldRec, newRec);
     }
     return {
       treeId: id,
@@ -1698,6 +1863,8 @@ export function mergeOldNewByTreeId(oldRecords, newRecords) {
       changed,
       diffCount: diffSummary ? diffSummary.diffCount : null,
       diffSummary,
+      fullDiffSummary,
+      fullDiffCount: fullDiffSummary ? fullDiffSummary.diffCount : null,
     };
   });
 }

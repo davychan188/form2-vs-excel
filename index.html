@@ -105,6 +105,15 @@
   details.fl-pair-diff > summary { cursor: pointer; padding: 10px 12px; font-weight: 600; background: #f8f9fa; border-radius: 8px; }
   details.fl-pair-diff[open] > summary { border-bottom: 1px solid var(--border); border-radius: 8px 8px 0 0; }
   details.fl-pair-diff .diff-body { padding: 10px 12px; }
+  details.fl-other-diff { margin: 12px 0 0; border: 1px dashed var(--border); border-radius: 8px; background: #fafafa; }
+  details.fl-other-diff > summary { cursor: pointer; padding: 8px 12px; font-size: 0.85rem; color: var(--muted); }
+  details.fl-other-diff .diff-body { padding: 8px 12px; }
+  .fl-scope-block { margin: 12px 0; }
+  .fl-scope-block h4 { margin: 0 0 6px; }
+  .fl-checked-added { background: #e6f4ea; }
+  .fl-checked-removed { background: #fdecea; text-decoration: line-through; }
+  .fl-checked-list { margin: 0; padding-left: 1.1em; }
+  .fl-checked-list li { margin: 1px 0; }
   .review-paste {
     width: 100%; min-height: 110px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 0.82rem; padding: 10px; border: 1px solid var(--border); border-radius: 8px; resize: vertical;
@@ -163,7 +172,7 @@
   <!-- ========== PANEL 2: Full Form 2 compare ========== -->
   <div class="panel" id="panel-full" role="tabpanel">
     <h2 class="panel-title">舊／新 Form 2 多棵對比＋Review</h2>
-    <div class="subtitle">左邊上載舊 Form 2、右邊上載新 Form 2（各可多棵），按樹木號碼一次對晒全部；可另加 Review 表（樹木號碼＋說明）睇有冇改同新 Form 有冇跟到。</div>
+    <div class="subtitle">左邊上載舊 Form 2、右邊上載新 Form 2（各可多棵），按樹木號碼一次對晒全部。<strong>有冇改以「目標物／風險摘要＋已勾選」為準</strong>：目標物評估、風險類別、緩減措施、綜合樹木風險／剩餘風險、下次檢查日期、備註、已勾選項目。樹高、DBH、樹種等其他欄位收喺「其他欄位」入面。可另加 Review 表（樹木號碼＋說明）睇有冇改同新 Form 有冇跟到。</div>
 
     <div class="upload-grid">
       <div>
@@ -227,7 +236,7 @@
         <label>新／報告 B
           <select id="flSelB"></select>
         </label>
-        <button class="primary" id="flDoCompare">顯示完整對比</button>
+        <button class="primary" id="flDoCompare">顯示對比</button>
       </div>
       <div id="flDiffResult"></div>
     </div>
@@ -302,7 +311,7 @@
 <script type="module">
 import * as pdfjsLib from 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.min.mjs';
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.worker.min.mjs';
-import { extractForm2Metrics, normalizeTriageColour, normalizeSpeciesForCompare, isExcelSpeciesHeader, extractTreeSpeciesFromFlatText, speciesScientificNamesMatch, summarizeDailyOfficerCounts, isOverLimitRecord, renderDailyQuotaSummaryHtml, dailyQuotaExportRows, sortForm2Records, filterDisplayPhotoCaptions, filterDisplayCheckedItems, normalizeTreeIdKey, mergeOldNewByTreeId, FORM2_COMPARE_FIELDS, form2CompareFieldValue, form2FieldValuesDiffer, countForm2FieldDiffs, buildForm2SearchBlob, tokenizeReviewPhrases, reviewPhrasesInBlob, parseReviewRowsFromText, parseReviewRowsFromAoa, evaluateReviewFollowUp } from './form2_extract.mjs';
+import { extractForm2Metrics, normalizeTriageColour, normalizeSpeciesForCompare, isExcelSpeciesHeader, extractTreeSpeciesFromFlatText, speciesScientificNamesMatch, summarizeDailyOfficerCounts, isOverLimitRecord, renderDailyQuotaSummaryHtml, dailyQuotaExportRows, sortForm2Records, filterDisplayPhotoCaptions, filterDisplayCheckedItems, normalizeTreeIdKey, mergeOldNewByTreeId, compareAssessmentCheckedScope, FORM2_COMPARE_FIELDS, form2CompareFieldValue, form2FieldValuesDiffer, countForm2FieldDiffs, buildForm2SearchBlob, tokenizeReviewPhrases, reviewPhrasesInBlob, parseReviewRowsFromText, parseReviewRowsFromAoa, evaluateReviewFollowUp } from './form2_extract.mjs';
 import { buildTargetAssessmentDocx, TARGET_ASSESSMENT_DOCX_FILENAME } from './form2_docx.mjs';
 import { buildTargetAssessmentWorkbookData, TARGET_ASSESSMENT_XLSX_FILENAME } from './form2_xlsx.mjs';
 import { buildCheckedItemsWorkbookData, CHECKED_ITEMS_XLSX_FILENAME, buildTreeIdPhotoCaptionsWorkbookData, TREE_ID_CAPTIONS_XLSX_FILENAME } from './form2_checked_xlsx.mjs';
@@ -855,9 +864,107 @@ function flStatusBadge(status) {
 
 function flChangedBadge(pair) {
   if (pair.status !== '兩邊都有') return '<span class="badge-miss">—</span>';
-  if (pair.changed) return `<span class="badge-diff">有差異（${pair.diffCount}）</span>`;
+  if (pair.changed) return `<span class="badge-diff">有差異（${pair.diffCount} 處）</span>`;
   return '<span class="badge-same">相同</span>';
 }
+
+function flDash(v) {
+  const t = String(v ?? '').trim();
+  return t ? escapeHtml(t) : '—';
+}
+
+function flScopeSectionBadge(changed) {
+  return changed ? '<span class="badge-diff">不同</span>' : '<span class="badge-same">相同</span>';
+}
+
+function flRowStatusBadge(status) {
+  if (status === 'added') return ' <span class="badge-partial">新 Form 新增</span>';
+  if (status === 'removed') return ' <span class="badge-miss">新 Form 冇咗</span>';
+  return '';
+}
+
+/** Side-by-side (舊 | 新) table for Target / Risk / Mitigation rows. */
+function flRenderScopeRowTable(title, table) {
+  let html = `<div class="fl-scope-block"><h4>${escapeHtml(title)} ${flScopeSectionBadge(table.changed)}${table.diffCount ? ` <span class="muted" style="font-size:0.8rem;">${table.diffCount} 格不同</span>` : ''}</h4>`;
+  html += '<div style="overflow-x:auto;"><table><thead><tr><th>行</th><th>項目</th><th>舊 Form 2</th><th>新 Form 2</th></tr></thead><tbody>';
+  if (!table.rows.length) {
+    html += '<tr><td colspan="4" class="muted">兩邊都沒有抽出記錄</td></tr>';
+  }
+  table.rows.forEach((row, i) => {
+    const noOld = row.old ? String(row.old.no ?? '').trim() : '';
+    const noNew = row.new ? String(row.new.no ?? '').trim() : '';
+    const rowLabel = (noOld && noNew && noOld !== noNew) ? `${noOld} → ${noNew}` : (noOld || noNew || String(i + 1));
+    const cells = row.cells.filter((c) => c.key !== 'no');
+    cells.forEach((c, j) => {
+      html += `<tr class="${c.different ? 'diff-row' : ''}">`;
+      if (j === 0) {
+        html += `<td rowspan="${cells.length}"><strong>${escapeHtml(rowLabel)}</strong>${flRowStatusBadge(row.rowStatus)}</td>`;
+      }
+      html += `<td>${escapeHtml(c.label)}</td>
+        <td style="white-space:pre-wrap;">${flDash(c.old)}</td>
+        <td style="white-space:pre-wrap;">${flDash(c.new)}</td></tr>`;
+    });
+  });
+  html += '</tbody></table></div></div>';
+  return html;
+}
+
+function flCheckedLabelHtml(label, cls) {
+  return `<li class="${cls}">${escapeHtml(label)}</li>`;
+}
+
+/** Side-by-side 已勾選 (display-filtered, same as 目標物／風險摘要＋已勾選 tab), grouped by section. */
+function flRenderScopeChecked(checked) {
+  let html = `<div class="fl-scope-block"><h4>已勾選項目 ${flScopeSectionBadge(checked.changed)}`;
+  if (checked.changed) html += ` <span class="muted" style="font-size:0.8rem;">新增 ${checked.addedCount}、冇咗 ${checked.removedCount}</span>`;
+  html += `</h4><div style="overflow-x:auto;"><table><thead><tr><th>分類</th><th>舊 Form 2 已勾選</th><th>新 Form 2 已勾選</th></tr></thead><tbody>`;
+  if (!checked.sections.length) {
+    html += '<tr><td colspan="3" class="muted">兩邊都沒有偵測到已勾選項目</td></tr>';
+  }
+  for (const g of checked.sections) {
+    const oldSet = new Set(g.removed);
+    const newSet = new Set(g.added);
+    const oldList = g.old.length
+      ? `<ul class="fl-checked-list">${g.old.map((l) => flCheckedLabelHtml(l, oldSet.has(l) ? 'fl-checked-removed' : '')).join('')}</ul>`
+      : '<span class="muted">—</span>';
+    const newList = g.new.length
+      ? `<ul class="fl-checked-list">${g.new.map((l) => flCheckedLabelHtml(l, newSet.has(l) ? 'fl-checked-added' : '')).join('')}</ul>`
+      : '<span class="muted">—</span>';
+    html += `<tr class="${g.changed ? 'diff-row' : ''}"><td>${escapeHtml(g.section)}${g.changed ? ' <span class="badge-diff">不同</span>' : ''}</td><td>${oldList}</td><td>${newList}</td></tr>`;
+  }
+  html += '</tbody></table></div></div>';
+  return html;
+}
+
+/** Primary compare body: 目標物／風險摘要 + 已勾選, side-by-side 舊 | 新. */
+function flRenderAssessmentScope(oldRec, newRec, scope = null) {
+  const sc = scope || compareAssessmentCheckedScope(oldRec, newRec);
+  let html = `<div class="summary-box">對比範圍：<strong>目標物／風險摘要＋已勾選</strong> — ${
+    sc.changed ? `<span class="badge-diff">有改動（${sc.diffCount} 處）：${escapeHtml(sc.changedSections.join('、'))}</span>` : '<span class="badge-same">無改動</span>'
+  }</div>`;
+  html += flRenderScopeRowTable('Target Assessment 目標物評估', sc.targets);
+  html += flRenderScopeRowTable('Risk Categorisation 風險類別', sc.risks);
+  html += flRenderScopeRowTable('Mitigation Measures 緩減措施', sc.mitigations);
+  html += '<div class="fl-scope-block"><h4>風險摘要及備註</h4><div style="overflow-x:auto;"><table><thead><tr><th>項目</th><th>舊 Form 2</th><th>新 Form 2</th></tr></thead><tbody>';
+  for (const s of sc.scalars) {
+    html += `<tr class="${s.different ? 'diff-row' : ''}">
+      <td>${escapeHtml(s.label)}${s.different ? ' <span class="badge-diff">不同</span>' : ''}</td>
+      <td style="white-space:pre-wrap;">${flDash(s.old)}</td>
+      <td style="white-space:pre-wrap;">${flDash(s.new)}</td></tr>`;
+  }
+  html += '</tbody></table></div></div>';
+  html += flRenderScopeChecked(sc.checked);
+  return html;
+}
+
+function flRenderOtherFields(oldRec, newRec) {
+  const other = FORM2_COMPARE_FIELDS.filter(([, key]) => !FL_PRIMARY_KEYS.has(key));
+  const n = countForm2FieldDiffs(oldRec, newRec, other).diffCount;
+  return `<details class="fl-other-diff"><summary>其他欄位（樹高、DBH、樹種、巡查日期、相片說明等）${n ? ` — ${n} 欄不同` : ' — 相同'}</summary>
+    <div class="diff-body">${flRenderFieldDiffTable(oldRec, newRec, { fields: other })}</div></details>`;
+}
+
+const FL_PRIMARY_KEYS = new Set(['_targets', '_risks', '_mitigations', 'overallRisk', 'residualRisk', 'nextInsp', 'notes', '_checked']);
 
 function flRenderFieldDiffTable(oldRec, newRec, opts = {}) {
   const fields = opts.fields || FORM2_COMPARE_FIELDS;
@@ -888,10 +995,10 @@ function flRenderBatch() {
   ]);
   const both = flMerged.filter((p) => p.status === '兩邊都有').length;
   const changed = flMerged.filter((p) => p.changed === true).length;
-  let html = `<div class="summary-box">按樹木號碼配對：共 <strong>${flMerged.length}</strong> 個 ID；兩邊都有 <strong>${both}</strong>（有差異 <strong>${changed}</strong>）。點開可睇完整欄位差異（黃色＝不同）。</div>`;
+  let html = `<div class="summary-box">按樹木號碼配對：共 <strong>${flMerged.length}</strong> 個 ID；兩邊都有 <strong>${both}</strong>（有差異 <strong>${changed}</strong>）。「有冇改」只計<strong>目標物／風險摘要＋已勾選</strong>（目標物評估、風險類別、緩減措施、綜合樹木風險／剩餘風險、下次檢查日期、備註、已勾選項目）。點開可睇舊｜新並排對照（黃色＝不同）；其他欄位收喺下面摺疊。</div>`;
   html += renderDailyQuotaSummaryHtml(quota, escapeHtml);
   html += `<table><thead><tr>
-    <th>Tree ID</th><th>狀態</th><th>差異</th>
+    <th>Tree ID</th><th>狀態</th><th>目標物／風險摘要＋已勾選</th>
     <th>舊檔</th><th>新檔</th><th>舊日期</th><th>新日期</th><th>詳細</th>
   </tr></thead><tbody>`;
 
@@ -906,7 +1013,7 @@ function flRenderBatch() {
     html += `<tr class="${pair.changed ? 'diff-row' : ''}">
       <td><strong>${escapeHtml(pair.treeId)}</strong>${multi.length ? `<div class="side-label">${escapeHtml(multi.join(' · '))}</div>` : ''}</td>
       <td>${flStatusBadge(pair.status)}</td>
-      <td>${flChangedBadge(pair)}</td>
+      <td>${flChangedBadge(pair)}${pair.changed && pair.diffSummary?.changedSections?.length ? `<div class="side-label">${escapeHtml(pair.diffSummary.changedSections.join('、'))}</div>` : ''}</td>
       <td>${escapeHtml(oldName)}</td>
       <td>${escapeHtml(newName)}</td>
       <td>${escapeHtml(oldDate)}</td>
@@ -921,8 +1028,8 @@ function flRenderBatch() {
   flMerged.forEach((pair, idx) => {
     if (pair.status !== '兩邊都有') return;
     html += `<details class="fl-pair-diff" id="fl-diff-${idx}">
-      <summary>${escapeHtml(pair.treeId)} — ${pair.changed ? `有差異（${pair.diffCount} 欄）` : '欄位相同'} · ${escapeHtml(pair.old.filename)} → ${escapeHtml(pair.new.filename)}</summary>
-      <div class="diff-body">${flRenderFieldDiffTable(pair.old, pair.new)}</div>
+      <summary>${escapeHtml(pair.treeId)} — ${pair.changed ? `有改動（${pair.diffCount} 處）` : '目標物／風險摘要＋已勾選相同'} · ${escapeHtml(pair.old.filename)} → ${escapeHtml(pair.new.filename)}</summary>
+      <div class="diff-body">${flRenderAssessmentScope(pair.old, pair.new, pair.diffSummary)}${flRenderOtherFields(pair.old, pair.new)}</div>
     </details>`;
   });
   html += '</div>';
@@ -963,7 +1070,7 @@ function flRenderReviewFollowUp() {
     return;
   }
   const rows = evaluateReviewFollowUp(flReviewRows, flMerged);
-  let html = `<div class="summary-box">Review 共 <strong>${rows.length}</strong> 行。Form 2 改動＝舊／新欄位有冇差異；跟進＝Review 片語有冇（不分大小寫）出現喺<strong>新</strong> Form 2 抽出文字（備註／目標物／佔用率／地形相關勾選／相片說明等）。</div>`;
+  let html = `<div class="summary-box">Review 共 <strong>${rows.length}</strong> 行。Form 2 改動＝舊／新「目標物／風險摘要＋已勾選」有冇差異；跟進＝Review 片語有冇（不分大小寫）出現喺<strong>新</strong> Form 2 抽出文字（備註／目標物／佔用率／地形相關勾選／相片說明等）。</div>`;
   html += `<table><thead><tr>
     <th>Tree ID</th><th>Review 說明</th><th>抽出片語</th><th>Form 2 有冇改</th><th>新 Form 跟進</th>
   </tr></thead><tbody>`;
@@ -1015,9 +1122,9 @@ document.getElementById('flDoCompare').addEventListener('click', () => {
     flDiffResult.innerHTML = '<div style="color:red">其中一份報告提取失敗，無法完整對比</div>';
     return;
   }
-  let html = `<div class="summary-box">完整對比（所有欄位）：<strong>${escapeHtml(a._labelSide)} #${a.index} ${escapeHtml(a.filename)}</strong>　vs　<strong>${escapeHtml(b._labelSide)} #${b.index} ${escapeHtml(b.filename)}</strong><br>
-  <span style="font-size:0.85rem;">黃色底 = 不同　｜　所有欄位都會顯示</span></div>`;
-  html += flRenderFieldDiffTable(a, b);
+  let html = `<div class="summary-box">單對對比（目標物／風險摘要＋已勾選；其他欄位摺疊）：<strong>${escapeHtml(a._labelSide)} #${a.index} ${escapeHtml(a.filename)}</strong>　vs　<strong>${escapeHtml(b._labelSide)} #${b.index} ${escapeHtml(b.filename)}</strong><br>
+  <span style="font-size:0.85rem;">黃色底 = 不同</span></div>`;
+  html += flRenderAssessmentScope(a, b) + flRenderOtherFields(a, b);
   flDiffResult.innerHTML = html;
 });
 
