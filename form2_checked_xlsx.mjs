@@ -2,7 +2,7 @@
  * Workbook data for 「已勾選項目＋相片說明」 Excel export.
  */
 
-import { sortForm2Records } from './form2_extract.mjs';
+import { sortForm2Records, filterDisplayPhotoCaptions } from './form2_extract.mjs';
 
 export const CHECKED_ITEMS_XLSX_FILENAME = 'Form2_Checked_Items_and_Photo_Captions.xlsx';
 
@@ -68,7 +68,7 @@ export function buildCheckedItemsWorkbookData(records) {
 
   for (const rec of list) {
     const items = rec.checkedItems || [];
-    const caps = rec.photoCaptions || [];
+    const caps = filterDisplayPhotoCaptions(rec.photoCaptions || []);
     summary.push([
       ...recordKeys(rec),
       cell(rec.officer),

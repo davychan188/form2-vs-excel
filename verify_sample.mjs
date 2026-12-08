@@ -56,6 +56,7 @@ const {
   compareDeptTreeIds,
   compareForm2Records,
   sortForm2Records,
+  filterDisplayPhotoCaptions,
 } = await import(pathToFileURL(join(__dirname, 'form2_extract.mjs')).href);
 const {
   buildTargetAssessmentDocx,
@@ -1199,6 +1200,82 @@ if (ot0007Result) {
   assertEqual('checked wb same Tree ID not merged', dupCk.sheets[0].aoa.length - 1, 2, failures);
   assertEqual('checked wb child rows not merged', dupCk.sheets[1].aoa.length - 1, (ot0007Result.checkedItems?.length || 0) * 2, failures);
 }
+
+function displayedCaptions(rec) {
+  return filterDisplayPhotoCaptions(rec?.photoCaptions || []).map((c) => c.caption);
+}
+
+const onlyGenerics = filterDisplayPhotoCaptions([
+  { caption: 'Tree location plan', page: 5, index: 1 },
+  { caption: 'Crown condition', page: 6, index: 2 },
+  { caption: 'Trunk condition', page: 7, index: 3 },
+  { caption: 'Root condition', page: 8, index: 4 },
+  { caption: 'Whole view', page: 9, index: 5 },
+  { caption: 'Wholeview', page: 10, index: 6 },
+]);
+assertEqual('only generics kept', onlyGenerics.map((c) => c.caption).join('|'), 'Tree location plan|Crown condition|Trunk condition|Root condition|Whole view|Wholeview', failures);
+
+const mixedCase = filterDisplayPhotoCaptions([
+  { caption: '  TREE   LOCATION   PLAN. ', page: 1 },
+  { caption: 'Restricted root', page: 2 },
+  { caption: 'whole-view', page: 3 },
+]);
+assertEqual('case/spacing/punct generics dropped when specific exists', mixedCase.map((c) => c.caption).join('|'), 'Restricted root', failures);
+
+assertEqual('empty captions stay empty', filterDisplayPhotoCaptions([]).length, 0, failures);
+
+if (result) {
+  assertEqual('FTA raw photo captions empty', captionsOf(result).length, 0, failures);
+  assertEqual('FTA displayed photo captions empty', displayedCaptions(result).length, 0, failures);
+}
+
+if (otResult) {
+  assertEqual('OT-T0015 raw captions still include Wholeview', captionsOf(otResult).includes('Wholeview'), true, failures);
+  assertEqual('OT-T0015 displayed captions', displayedCaptions(otResult).join('|'), 'Exposed root|Restricted root', failures);
+}
+
+if (ot0007Result) {
+  assertEqual('OT-T0007 displayed captions', displayedCaptions(ot0007Result).join('|'), 'Co-dominant branches|Root restriction|Leaning trunk - 14 degrees', failures);
+}
+
+if (ot0009Result) {
+  assertEqual('OT-T0009 raw captions include Wholeview', captionsOf(ot0009Result).includes('Wholeview'), true, failures);
+  assertEqual('OT-T0009 displayed captions', displayedCaptions(ot0009Result).join('|'), 'Pruning wound on branch|Co-dominant branches|Root restriction', failures);
+}
+
+function workbookCaptionTexts(wb, treeId) {
+  const aoa = wb.sheets.find((sh) => sh.name === '相片說明')?.aoa || [];
+  return aoa.slice(1).filter((r) => r[0] === treeId).map((r) => r[5]);
+}
+if (otResult && ot0007Result && ot0009Result && result) {
+  const exportWb = buildCheckedItemsWorkbookData([
+    { ...result, filename: 'FTA-T0012.pdf' },
+    { ...otResult, filename: 'OT-T0015.pdf' },
+    { ...ot0007Result, filename: 'OT-T0007.pdf' },
+    { ...ot0009Result, filename: 'OT-T0009.pdf' },
+  ]);
+  assertEqual('xlsx OT-T0015 displayed captions', workbookCaptionTexts(exportWb, 'OT-T0015').join('|'), 'Exposed root|Restricted root', failures);
+  assertEqual('xlsx OT-T0007 displayed captions', workbookCaptionTexts(exportWb, 'OT-T0007').join('|'), 'Co-dominant branches|Root restriction|Leaning trunk - 14 degrees', failures);
+  assertEqual('xlsx OT-T0009 displayed captions', workbookCaptionTexts(exportWb, 'OT-T0009').join('|'), 'Pruning wound on branch|Co-dominant branches|Root restriction', failures);
+  assertEqual('xlsx FTA captions empty', workbookCaptionTexts(exportWb, 'FTA-T0012').length, 0, failures);
+
+  const genericsOnlyWb = buildCheckedItemsWorkbookData([
+    {
+      treeId: 'OT-T0099',
+      filename: 'only-generic.pdf',
+      photoCaptions: [
+        { caption: 'Tree location plan', page: 5, index: 1 },
+        { caption: 'Wholeview', page: 6, index: 2 },
+      ],
+    },
+  ]);
+  assertEqual('xlsx only-generic captions kept', workbookCaptionTexts(genericsOnlyWb, 'OT-T0099').join('|'), 'Tree location plan|Wholeview', failures);
+}
+
+const indexHtmlForFilter = indexHtml;
+assertIncludes('index uses shared caption filter', indexHtmlForFilter, 'filterDisplayPhotoCaptions(r.photoCaptions', failures);
+const checkedXlsxSrc2 = readFileSync(join(__dirname, 'form2_checked_xlsx.mjs'), 'utf8');
+assertIncludes('xlsx uses shared caption filter', checkedXlsxSrc2, 'filterDisplayPhotoCaptions(rec.photoCaptions', failures);
 
 const report = {
   sample: samplePath,

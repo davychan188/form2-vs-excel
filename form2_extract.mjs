@@ -1221,6 +1221,50 @@ export function extractPhotoCaptionsFromPages(pages) {
   return captions;
 }
 
+/**
+ * Generic photo captions hidden when a Form 2 also has more specific captions.
+ * Wholeview and "Whole view" are the same generic.
+ */
+const GENERIC_PHOTO_CAPTION_KEYS = new Set([
+  'treelocationplan',
+  'crowncondition',
+  'trunkcondition',
+  'rootcondition',
+  'wholeview',
+]);
+
+function normalizePhotoCaptionKey(caption) {
+  return String(caption ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[.,;:!?，。；：！？()（）[\]【】]/g, '')
+    .replace(/[\s_\-–—]+/g, '');
+}
+
+export function isGenericPhotoCaption(caption) {
+  return GENERIC_PHOTO_CAPTION_KEYS.has(normalizePhotoCaptionKey(caption));
+}
+
+function captionText(entry) {
+  if (entry == null) return '';
+  if (typeof entry === 'string') return entry;
+  return entry.caption ?? '';
+}
+
+/**
+ * Display/export filter for photo captions.
+ * Drop generic captions (Tree location plan, Crown/Trunk/Root condition,
+ * Whole view / Wholeview) when any non-generic caption exists.
+ * If filtering would leave the list empty, keep the original list
+ * (including generics). Returns a new array; does not mutate input.
+ */
+export function filterDisplayPhotoCaptions(captions) {
+  const list = Array.isArray(captions) ? captions : [];
+  const specific = list.filter((c) => !isGenericPhotoCaption(captionText(c)));
+  if (specific.length) return specific.slice();
+  return list.slice();
+}
+
 /** Combined helper for the 「已勾選項目＋相片說明」 tab. */
 export function extractCheckedItemsAndPhotoCaptions(pages) {
   return {
