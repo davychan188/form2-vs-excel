@@ -1009,7 +1009,7 @@ function extractNextInspectionDate(pages) {
  * Photo captions sit on Attached Information pages (bottom-left text until Declaration).
  */
 
-const CHECKED_MARKS = new Set(['☑', '✔', '✓']);
+const CHECKED_MARKS = new Set(['☑', '✔', '✓', '⚫']);
 const UNCHECKED_MARKS = new Set(['☐', '⬜', '◻', '⚪', '○']);
 
 const CHECKED_SECTION_PATTERNS = [
@@ -1024,6 +1024,22 @@ const CHECKED_SECTION_PATTERNS = [
   { re: /Root Conditions|根部狀況/i, name: 'Root Conditions 根部狀況' },
   { re: /Other observations|其他觀察/i, name: 'Other observations 其他觀察' },
   { re: /Inspection limitations|檢查限制/i, name: 'Inspection limitations 檢查限制' },
+  { re: /Tree vigor|茁壯程[度度]/i, name: 'Tree vigor 茁壯程度' },
+  { re: /^Lean\s*傾斜/i, name: 'Lean 傾斜' },
+  { re: /Soil crack|土壤裂縫/i, name: 'Soil crack or crack behind lean' },
+  { re: /Restriction within dripline|滴水線範圍內有限制/i, name: 'Restriction within dripline 滴水線範圍內有限制' },
+  { re: /Tree failure record|樹木倒塌記錄/i, name: 'Tree failure record 樹木倒塌記錄' },
+  { re: /Brown Root Rot disease record|褐根病記錄/i, name: 'Brown Root Rot disease record 褐根病記錄' },
+  { re: /Wind exposure|受風情況/i, name: 'Wind exposure 受風情況' },
+  { re: /Wildlife or nesting/i, name: 'Wildlife or nesting site 野生動物或鳥巢' },
+  { re: /Cable or brace|鋼索或支架/i, name: 'Cable or brace 鋼索或支架' },
+  { re: /Crown density|樹冠密度/i, name: 'Crown density 樹冠密度' },
+  { re: /Live crown ratio|活冠比/i, name: 'Live crown ratio 活冠比' },
+  { re: /^Crown load|樹冠負荷/i, name: 'Crown load 樹冠負荷' },
+  { re: /^Foliage|葉片$/i, name: 'Foliage 葉片' },
+  { re: /Leaf size|葉片大小/i, name: 'Leaf size 葉片大小' },
+  { re: /Dieback twigs|枯枝/i, name: 'Dieback twigs 枯枝' },
+  { re: /Advanced assessment|進一步檢查/i, name: 'Advanced assessment 進一步檢查' },
 ];
 
 function isCheckboxMark(str) {
@@ -1071,6 +1087,7 @@ function labelForCheckedBox(items, boxes, box) {
   const enParts = items
     .filter((it) =>
       !isCheckboxMark(it.str) &&
+      !/Angle from vertical|傾斜角度/i.test(it.str) &&
       it.x > box.x + 2 &&
       it.x < rightLimit &&
       Math.abs(it.y - box.y) <= 5 &&
@@ -1084,6 +1101,7 @@ function labelForCheckedBox(items, boxes, box) {
   const zhParts = items
     .filter((it) =>
       !isCheckboxMark(it.str) &&
+      !/Angle from vertical|傾斜角度/i.test(it.str) &&
       it.x > box.x + 2 &&
       it.x < rightLimit &&
       it.x <= enRight + 40 &&
@@ -1107,8 +1125,15 @@ function labelForCheckedBox(items, boxes, box) {
 }
 
 function assignSectionToBox(box, headersOnPage, currentSection) {
+  // Same row: a row title may sit in the middle (e.g. Crown load beside Live crown ratio).
+  // Prefer the rightmost header that is still to the left of this mark.
+  const sameRowLeft = headersOnPage
+    .filter((h) => Math.abs(h.y - box.y) <= 6 && h.x < box.x - 2)
+    .sort((a, b) => b.x - a.x);
+  if (sameRowLeft.length) return sameRowLeft[0].name;
+
   // Prefer the nearest header above. Options can sit a few points above their
-  // title (e.g. Pruning History) — only then take a closer header just below.
+  // title (e.g. Pruning History, Lean angle row above "Lean 傾斜").
   const above = headersOnPage
     .filter((h) => h.y >= box.y - 2)
     .sort((a, b) => (a.y - box.y) - (b.y - box.y));
@@ -1122,6 +1147,15 @@ function assignSectionToBox(box, headersOnPage, currentSection) {
   return currentSection || '';
 }
 
+function dedupeOptionMarks(boxes) {
+  const out = [];
+  for (const b of boxes || []) {
+    const dup = out.some((o) => o.str === b.str && Math.abs(o.x - b.x) < 1.2 && Math.abs(o.y - b.y) < 1.2);
+    if (!dup) out.push(b);
+  }
+  return out;
+}
+
 /**
  * Extract every checked (ticked) checkbox item from Form 2 pages.
  * @returns {Array<{page:number, section:string, label:string, x:number, y:number}>}
@@ -1133,7 +1167,7 @@ export function extractCheckedItemsFromPages(pages) {
     const items = p.items || [];
     const headers = findCheckedSectionHeaders(items);
     // Advance currentSection for headers in reading order before boxes
-    const boxes = items.filter((it) => isCheckboxMark(it.str));
+    const boxes = dedupeOptionMarks(items.filter((it) => isCheckboxMark(it.str)));
     const checked = boxes.filter((it) => isCheckedMark(it.str));
     // Reading order: y desc, x asc
     const events = [
@@ -1263,6 +1297,58 @@ export function filterDisplayPhotoCaptions(captions) {
   const specific = list.filter((c) => !isGenericPhotoCaption(captionText(c)));
   if (specific.length) return specific.slice();
   return list.slice();
+}
+
+
+const HIDDEN_DISPLAY_CHECKED_SECTION_RE = /Site changes|場地改變|Soil conditions|土壤情況/i;
+
+function sectionIsTreeVigor(section) {
+  return /Tree vigor|茁壯程[度度]/i.test(String(section || ''));
+}
+
+function sectionIsLean(section) {
+  return /^Lean\s*傾斜/i.test(String(section || '').trim());
+}
+
+function sectionHidesDefaultNormal(section) {
+  const s = String(section || '');
+  return (
+    sectionIsTreeVigor(s) ||
+    /Wind exposure|受風情況/i.test(s) ||
+    /Crown density|樹冠密度/i.test(s) ||
+    /Crown load|樹冠負荷/i.test(s) ||
+    /^Foliage\b|葉片$/i.test(s.trim()) ||
+    /Leaf size|葉片大小/i.test(s)
+  );
+}
+
+function optionIsNormal(label) {
+  return /^normal\b/i.test(String(label || '').trim());
+}
+
+function optionIsLeanNone(label) {
+  const s = String(label || '').trim();
+  // "None 沒" / "None 沒有" — but not "Yes 有"
+  if (/^yes\b/i.test(s)) return false;
+  return /^none\b/i.test(s);
+}
+
+/**
+ * User-facing checked-item filter (cards + Excel). Raw checkedItems stay complete.
+ * - Hide Site changes / Soil conditions entirely.
+ * - Tree vigor, Wind exposure, Crown density, Crown load, Foliage, Leaf size:
+ *   hide when the selected option is Normal.
+ * - Lean: hide when the selected option is None／沒／沒有; show Yes and other non-None lean ticks.
+ */
+export function filterDisplayCheckedItems(items) {
+  return (items || []).filter((it) => {
+    const section = String(it?.section || '');
+    const label = String(it?.label || '');
+    if (HIDDEN_DISPLAY_CHECKED_SECTION_RE.test(section)) return false;
+    if (sectionHidesDefaultNormal(section) && optionIsNormal(label)) return false;
+    if (sectionIsLean(section) && optionIsLeanNone(label)) return false;
+    return true;
+  });
 }
 
 /** Combined helper for the 「已勾選項目＋相片說明」 tab. */

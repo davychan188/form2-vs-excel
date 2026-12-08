@@ -25,7 +25,7 @@ Tree Species／樹種以標籤右側座標提取（截於分流顏色欄之前�
 
 ## 已勾選項目同相片說明
 
-Form 2（JasperReports）文字層直接包含 Unicode 勾選符號 `☑`／`☐`（通常不是 AcroForm widget）。工具只報告 `☑`（以及 ✔／✓）對應嘅選項標籤，並按最近章節標題分組。相片說明取自「Attached Information 附夾資料」之後、Declaration 之前各頁嘅說明文字（例如 `Wholeview`、`Restricted root`）；無文字說明嘅附夾頁會得到空清單。畫面同 Excel 會隱藏一般性相片說明（Tree location plan、Crown condition、Trunk condition、Root condition、Whole view／Wholeview），除非該份 Form 2 冇其他更具體嘅相片說明；如果過濾後會變成空清單，就保留呢啲一般性說明。
+Form 2（JasperReports）文字層直接包含 Unicode 勾選符號 `☑`／`☐`（通常不是 AcroForm widget）。工具報告 `☑`（以及 ✔／✓）同填滿圓點 `⚫` 對應嘅選項標籤（空心 `⚪`／`☐` 不當成已選），並按最近章節標題分組。畫面同「已勾選／相片 Excel」會隱藏整個 Site changes 場地改變、Soil conditions 土壤情況；Tree vigor、Wind exposure、Crown density、Crown load、Foliage、Leaf size 若選咗 Normal 亦唔顯示；Lean 若只係 None／沒／沒有就唔顯示，Yes 或其他非 None 嘅傾斜選項先顯示。相片說明取自「Attached Information 附夾資料」之後、Declaration 之前各頁嘅說明文字（例如 `Wholeview`、`Restricted root`）；無文字說明嘅附夾頁會得到空清單。畫面同 Excel 會隱藏一般性相片說明（Tree location plan、Crown condition、Trunk condition、Root condition、Whole view／Wholeview），除非該份 Form 2 冇其他更具體嘅相片說明；如果過濾後會變成空清單，就保留呢啲一般性說明。
 
 ## 驗證
 

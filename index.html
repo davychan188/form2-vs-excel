@@ -248,7 +248,7 @@
 <script type="module">
 import * as pdfjsLib from 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.min.mjs';
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.worker.min.mjs';
-import { extractForm2Metrics, normalizeTriageColour, normalizeSpeciesForCompare, isExcelSpeciesHeader, extractTreeSpeciesFromFlatText, speciesScientificNamesMatch, summarizeDailyOfficerCounts, isOverLimitRecord, renderDailyQuotaSummaryHtml, dailyQuotaExportRows, sortForm2Records, filterDisplayPhotoCaptions } from './form2_extract.mjs';
+import { extractForm2Metrics, normalizeTriageColour, normalizeSpeciesForCompare, isExcelSpeciesHeader, extractTreeSpeciesFromFlatText, speciesScientificNamesMatch, summarizeDailyOfficerCounts, isOverLimitRecord, renderDailyQuotaSummaryHtml, dailyQuotaExportRows, sortForm2Records, filterDisplayPhotoCaptions, filterDisplayCheckedItems } from './form2_extract.mjs';
 import { buildTargetAssessmentDocx, TARGET_ASSESSMENT_DOCX_FILENAME } from './form2_docx.mjs';
 import { buildTargetAssessmentWorkbookData, TARGET_ASSESSMENT_XLSX_FILENAME } from './form2_xlsx.mjs';
 import { buildCheckedItemsWorkbookData, CHECKED_ITEMS_XLSX_FILENAME } from './form2_checked_xlsx.mjs';
@@ -1381,7 +1381,7 @@ function taRenderResults() {
     html += `<div class="notes-block">${r.notes ? escapeHtml(r.notes) : '（沒有摘錄到備註）'}</div>`;
 
     html += '<h4>已勾選項目</h4>';
-    const groups = taGroupChecked(r.checkedItems);
+    const groups = taGroupChecked(filterDisplayCheckedItems(r.checkedItems));
     if (!groups.length) {
       html += '<p class="muted">沒有偵測到已勾選項目。</p>';
     } else {

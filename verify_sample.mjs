@@ -57,6 +57,7 @@ const {
   compareForm2Records,
   sortForm2Records,
   filterDisplayPhotoCaptions,
+  filterDisplayCheckedItems,
 } = await import(pathToFileURL(join(__dirname, 'form2_extract.mjs')).href);
 const {
   buildTargetAssessmentDocx,
@@ -1138,7 +1139,7 @@ function captionsOf(rec) {
 }
 
 if (result) {
-  assertEqual('FTA checked count', result.checkedItems?.length, 11, failures);
+  assertEqual('FTA raw checked count', result.checkedItems?.length, 27, failures);
   assertEqual('FTA has Large Tree', labelsOf(result).some((l) => l.includes('Large Tree')), true, failures);
   assertEqual('FTA has Housing estate', labelsOf(result).some((l) => l.includes('Housing estate')), true, failures);
   assertEqual('FTA has Wounds or mechanical injury', labelsOf(result).some((l) => l.includes('Wounds or mechanical injury')), true, failures);
@@ -1152,7 +1153,7 @@ if (result) {
 }
 
 if (otResult) {
-  assertEqual('OT-T0015 checked count', otResult.checkedItems?.length, 10, failures);
+  assertEqual('OT-T0015 raw checked count', otResult.checkedItems?.length, 26, failures);
   assertEqual('OT-T0015 Exposed root checked', labelsOf(otResult).some((l) => /Exposed root/i.test(l)), true, failures);
   assertEqual('OT-T0015 captions include Restricted root', captionsOf(otResult).includes('Restricted root'), true, failures);
   assertEqual('OT-T0015 captions include Wholeview', captionsOf(otResult).includes('Wholeview'), true, failures);
@@ -1162,7 +1163,7 @@ if (otResult) {
 }
 
 if (ot0007Result) {
-  assertEqual('OT-T0007 checked count', ot0007Result.checkedItems?.length, 9, failures);
+  assertEqual('OT-T0007 raw checked count', ot0007Result.checkedItems?.length, 26, failures);
   assertEqual('OT-T0007 Other tree', labelsOf(ot0007Result).some((l) => /Other tree/i.test(l)), true, failures);
   assertEqual('OT-T0007 not Large Tree', labelsOf(ot0007Result).some((l) => /Large Tree/i.test(l)), false, failures);
   assertEqual('OT-T0007 Co-dominant branches', labelsOf(ot0007Result).some((l) => /Co-dominant branches/i.test(l)), true, failures);
@@ -1173,7 +1174,7 @@ if (ot0007Result) {
 }
 
 if (ot0009Result) {
-  assertEqual('OT-T0009 checked count', ot0009Result.checkedItems?.length, 11, failures);
+  assertEqual('OT-T0009 raw checked count', ot0009Result.checkedItems?.length, 27, failures);
   assertEqual('OT-T0009 Raised pruning', labelsOf(ot0009Result).some((l) => /^Raised\b/.test(l)), true, failures);
   assertEqual('OT-T0009 Raised label does not swallow Others', labelsOf(ot0009Result).some((l) => /Raised/.test(l) && /Others/.test(l)), false, failures);
   assertEqual('OT-T0009 Wounds checked', labelsOf(ot0009Result).some((l) => /Wounds or mechanical injury/i.test(l)), true, failures);
@@ -1202,8 +1203,83 @@ if (ot0007Result) {
     { ...ot0007Result, filename: 'b.pdf' },
   ]);
   assertEqual('checked wb same Tree ID not merged', dupCk.sheets[0].aoa.length - 1, 2, failures);
-  assertEqual('checked wb child rows not merged', dupCk.sheets[1].aoa.length - 1, (ot0007Result.checkedItems?.length || 0) * 2, failures);
+  assertEqual('checked wb child rows not merged', dupCk.sheets[1].aoa.length - 1, filterDisplayCheckedItems(ot0007Result.checkedItems).length * 2, failures);
 }
+
+
+function displayedChecked(rec) {
+  return filterDisplayCheckedItems(rec?.checkedItems || []);
+}
+function displayedCheckedPairs(rec) {
+  return displayedChecked(rec).map((c) => `${c.section} :: ${c.label}`);
+}
+function rawHas(rec, sectionRe, labelRe) {
+  return (rec?.checkedItems || []).some((c) => sectionRe.test(c.section || '') && labelRe.test(c.label || ''));
+}
+function dispHas(rec, sectionRe, labelRe) {
+  return displayedChecked(rec).some((c) => sectionRe.test(c.section || '') && labelRe.test(c.label || ''));
+}
+
+if (result) {
+  assertEqual('FTA raw vigor Normal', rawHas(result, /Tree vigor/i, /^Normal\b/i), true, failures);
+  assertEqual('FTA raw lean None', rawHas(result, /^Lean\s*傾斜/i, /^None\b/i), true, failures);
+  assertEqual('FTA display hides vigor Normal', dispHas(result, /Tree vigor/i, /^Normal\b/i), false, failures);
+  assertEqual('FTA display hides lean None', dispHas(result, /^Lean\s*傾斜/i, /^None\b/i), false, failures);
+  assertEqual('FTA display hides Site changes', displayedChecked(result).some((c) => /Site changes|場地改變/i.test(c.section || '')), false, failures);
+  assertEqual('FTA display hides Soil conditions', displayedChecked(result).some((c) => /Soil conditions|土壤情況/i.test(c.section || '')), false, failures);
+  assertEqual('FTA raw Site changes still extracted', rawHas(result, /Site changes/i, /None/i), true, failures);
+  assertEqual('FTA raw Soil Normal still extracted', rawHas(result, /Soil conditions/i, /^Normal\b/i), true, failures);
+  assertEqual('FTA display wind Partial', dispHas(result, /Wind exposure/i, /^Partial\b/i), true, failures);
+  assertEqual('FTA display hides crown density Normal', dispHas(result, /Crown density/i, /^Normal\b/i), false, failures);
+  assertEqual('FTA display hides crown load Normal', dispHas(result, /Crown load/i, /^Normal\b/i), false, failures);
+  assertEqual('FTA display hides foliage Normal', dispHas(result, /^Foliage\b/i, /^Normal\b/i), false, failures);
+  assertEqual('FTA display hides leaf size Normal', dispHas(result, /Leaf size/i, /^Normal\b/i), false, failures);
+  assertEqual('FTA display count', displayedChecked(result).length, 19, failures);
+}
+
+if (otResult) {
+  assertEqual('OT-T0015 raw vigor Normal', rawHas(otResult, /Tree vigor/i, /^Normal\b/i), true, failures);
+  assertEqual('OT-T0015 raw lean None', rawHas(otResult, /^Lean\s*傾斜/i, /^None\b/i), true, failures);
+  assertEqual('OT-T0015 display hides vigor Normal', dispHas(otResult, /Tree vigor/i, /^Normal\b/i), false, failures);
+  assertEqual('OT-T0015 display hides lean None', dispHas(otResult, /^Lean\s*傾斜/i, /^None\b/i), false, failures);
+  assertEqual('OT-T0015 display count', displayedChecked(otResult).length, 18, failures);
+}
+
+if (ot0007Result) {
+  assertEqual('OT-T0007 raw vigor Low', rawHas(ot0007Result, /Tree vigor/i, /^Low\b/i), true, failures);
+  assertEqual('OT-T0007 display vigor Low', dispHas(ot0007Result, /Tree vigor/i, /^Low\b/i), true, failures);
+  assertEqual('OT-T0007 display lean Yes', dispHas(ot0007Result, /^Lean\s*傾斜/i, /^Yes\b/i), true, failures);
+  assertEqual('OT-T0007 display lean includes 14', displayedChecked(ot0007Result).some((c) => /^Lean\s*傾斜/i.test(c.section || '') && /\b14\b/.test(c.label || '')), true, failures);
+  assertEqual('OT-T0007 display crown density Sparse', dispHas(ot0007Result, /Crown density/i, /Sparse/i), true, failures);
+  assertEqual('OT-T0007 display hides crown load Normal', dispHas(ot0007Result, /Crown load/i, /^Normal\b/i), false, failures);
+  assertEqual('OT-T0007 display count', displayedChecked(ot0007Result).length, 21, failures);
+}
+
+if (ot0009Result) {
+  assertEqual('OT-T0009 raw vigor Normal', rawHas(ot0009Result, /Tree vigor/i, /^Normal\b/i), true, failures);
+  assertEqual('OT-T0009 raw lean None', rawHas(ot0009Result, /^Lean\s*傾斜/i, /^None\b/i), true, failures);
+  assertEqual('OT-T0009 display hides vigor Normal', dispHas(ot0009Result, /Tree vigor/i, /^Normal\b/i), false, failures);
+  assertEqual('OT-T0009 display hides lean None', dispHas(ot0009Result, /^Lean\s*傾斜/i, /^None\b/i), false, failures);
+  assertEqual('OT-T0009 display count', displayedChecked(ot0009Result).length, 19, failures);
+}
+
+const synthetic = filterDisplayCheckedItems([
+  { section: 'Tree vigor 茁壯程度', label: 'High 高' },
+  { section: 'Tree vigor 茁壯程度', label: 'Normal 正常' },
+  { section: 'Lean 傾斜', label: 'Yes 有' },
+  { section: 'Lean 傾斜', label: 'None 沒' },
+  { section: 'Wind exposure 受風情況', label: 'Exposed 暴露' },
+  { section: 'Wind exposure 受風情況', label: 'Normal 正常' },
+  { section: 'Site changes 場地改變', label: 'None 沒有' },
+  { section: 'Soil conditions 土壤情況', label: 'Normal 正常' },
+  { section: 'Pruning History 修剪歷史', label: 'Raised 提升樹冠' },
+]);
+assertEqual(
+  'synthetic display keeps non-default vigor/lean/wind',
+  synthetic.map((c) => `${c.section}|${c.label}`).join(' || '),
+  'Tree vigor 茁壯程度|High 高 || Lean 傾斜|Yes 有 || Wind exposure 受風情況|Exposed 暴露 || Pruning History 修剪歷史|Raised 提升樹冠',
+  failures
+);
 
 function displayedCaptions(rec) {
   return filterDisplayPhotoCaptions(rec?.photoCaptions || []).map((c) => c.caption);
