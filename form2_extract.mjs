@@ -1835,7 +1835,7 @@ function numericScopeDiffer(a, b, tol = 0.1) {
 }
 
 /**
- * Tree Information block for old/new compare: 樹種, 樹高, 樹冠闊度, 樹木類別已選.
+ * Tree Information block for old/new compare: 樹種, 樹高, 樹冠闊度, Aggregated DBH 總胸徑, 樹木類別已選.
  */
 export function compareTreeInfoFields(oldRec, newRec) {
   const speciesOld = normScopeText(form2CompareFieldValue(oldRec, 'species'));
@@ -1844,6 +1844,8 @@ export function compareTreeInfoFields(oldRec, newRec) {
   const heightNew = normScopeText(form2CompareFieldValue(newRec, 'height'));
   const spreadOld = normScopeText(form2CompareFieldValue(oldRec, 'spread'));
   const spreadNew = normScopeText(form2CompareFieldValue(newRec, 'spread'));
+  const dbhOld = normScopeText(form2CompareFieldValue(oldRec, 'dbh'));
+  const dbhNew = normScopeText(form2CompareFieldValue(newRec, 'dbh'));
   const statusOld = checkedTreeStatusLabels(oldRec);
   const statusNew = checkedTreeStatusLabels(newRec);
   const statusDiffer = statusOld.length !== statusNew.length
@@ -1852,10 +1854,11 @@ export function compareTreeInfoFields(oldRec, newRec) {
     { label: '樹種 Tree Species', key: 'species', old: speciesOld, new: speciesNew, different: !speciesScientificNamesMatch(speciesOld, speciesNew) },
     { label: '樹高 (m) Tree Height', key: 'height', old: heightOld, new: heightNew, different: numericScopeDiffer(heightOld, heightNew) },
     { label: '樹冠闊度 (m) Crown Spread', key: 'spread', old: spreadOld, new: spreadNew, different: numericScopeDiffer(spreadOld, spreadNew) },
+    { label: 'Aggregated DBH (mm) 總胸徑', key: 'dbh', old: dbhOld, new: dbhNew, different: numericScopeDiffer(dbhOld, dbhNew, 0.5) },
     { label: '樹木類別已選 Tree Status', key: 'treeStatus', old: statusOld.join('\n'), new: statusNew.join('\n'), oldList: statusOld, newList: statusNew, different: statusDiffer },
   ];
   const changedLabels = rows.filter((r) => r.different).map((r) => ({
-    species: '樹種', height: '樹高', spread: '樹冠闊度', treeStatus: '樹木類別',
+    species: '樹種', height: '樹高', spread: '樹冠闊度', dbh: 'Aggregated DBH 總胸徑', treeStatus: '樹木類別',
   }[r.key]));
   const diffCount = rows.filter((r) => r.different).length;
   return { rows, diffCount, changed: diffCount > 0, changedLabels };
@@ -1885,7 +1888,7 @@ export function compareAssessmentCheckedScope(oldRec, newRec) {
   const treeInfoCounted = treeInfo.diffCount - (statusInChecked && statusRow?.different ? 1 : 0);
   const diffCount = scalarDiffs + targets.diffCount + risks.diffCount + mitigations.diffCount + checked.diffCount + treeInfoCounted;
   const changedSections = [];
-  // Report order: Tree Information (樹種、樹高、樹冠闊度、樹木類別) → Target Assessment → 已勾選 → Risk Categorisation → Mitigation Measures → 風險摘要及備註
+  // Report order: Tree Information (樹種、樹高、樹冠闊度、Aggregated DBH 總胸徑、樹木類別) → Target Assessment → 已勾選 → Risk Categorisation → Mitigation Measures → 風險摘要及備註
   changedSections.push(...treeInfo.changedLabels);
   if (targets.changed) changedSections.push('目標物評估');
   if (checked.changed) changedSections.push('已勾選');
@@ -1920,7 +1923,7 @@ function indexRecordsByTreeId(records) {
  * Match old vs new Form 2 lists by normalized Tree ID (natural sort).
  * When one side has multiple PDFs for the same ID, the last after sortForm2Records is used
  * as the primary pair (latest inspection date when dates exist), with counts retained.
- * `changed` / `diffSummary` use 樹木資料 (樹種、樹高、樹冠闊度、樹木類別已選) + 目標物／風險摘要＋已勾選; `fullDiffSummary` keeps all fields.
+ * `changed` / `diffSummary` use 樹木資料 (樹種、樹高、樹冠闊度、Aggregated DBH 總胸徑、樹木類別已選) + 目標物／風險摘要＋已勾選; `fullDiffSummary` keeps all fields.
  */
 export function mergeOldNewByTreeId(oldRecords, newRecords) {
   const oldMap = indexRecordsByTreeId(oldRecords);
