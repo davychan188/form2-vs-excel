@@ -1811,6 +1811,56 @@ function compareCheckedItems(oldItems, newItems) {
   };
 }
 
+const TREE_STATUS_SECTION_RE = /Tree Status|樹木類別/i;
+
+/** Checked Tree Status 樹木類別 labels only (unchecked boxes are never extracted). */
+export function checkedTreeStatusLabels(rec) {
+  const out = [];
+  for (const it of filterDisplayCheckedItems(rec?.checkedItems || [])) {
+    if (!TREE_STATUS_SECTION_RE.test(String(it?.section || ''))) continue;
+    const label = normScopeText(it?.label);
+    if (label && !out.includes(label)) out.push(label);
+  }
+  return out;
+}
+
+/** Height / crown spread: numeric compare with the same 0.1 m tolerance as Form 2 vs Excel. */
+function numericScopeDiffer(a, b, tol = 0.1) {
+  const sa = normScopeText(a);
+  const sb = normScopeText(b);
+  const na = Number(sa);
+  const nb = Number(sb);
+  if (sa !== '' && sb !== '' && Number.isFinite(na) && Number.isFinite(nb)) return Math.abs(na - nb) > tol;
+  return sa !== sb;
+}
+
+/**
+ * Tree Information block for old/new compare: 樹種, 樹高, 樹冠闊度, 樹木類別已選.
+ */
+export function compareTreeInfoFields(oldRec, newRec) {
+  const speciesOld = normScopeText(form2CompareFieldValue(oldRec, 'species'));
+  const speciesNew = normScopeText(form2CompareFieldValue(newRec, 'species'));
+  const heightOld = normScopeText(form2CompareFieldValue(oldRec, 'height'));
+  const heightNew = normScopeText(form2CompareFieldValue(newRec, 'height'));
+  const spreadOld = normScopeText(form2CompareFieldValue(oldRec, 'spread'));
+  const spreadNew = normScopeText(form2CompareFieldValue(newRec, 'spread'));
+  const statusOld = checkedTreeStatusLabels(oldRec);
+  const statusNew = checkedTreeStatusLabels(newRec);
+  const statusDiffer = statusOld.length !== statusNew.length
+    || [...statusOld].sort().join('\n') !== [...statusNew].sort().join('\n');
+  const rows = [
+    { label: '樹種 Tree Species', key: 'species', old: speciesOld, new: speciesNew, different: !speciesScientificNamesMatch(speciesOld, speciesNew) },
+    { label: '樹高 (m) Tree Height', key: 'height', old: heightOld, new: heightNew, different: numericScopeDiffer(heightOld, heightNew) },
+    { label: '樹冠闊度 (m) Crown Spread', key: 'spread', old: spreadOld, new: spreadNew, different: numericScopeDiffer(spreadOld, spreadNew) },
+    { label: '樹木類別已選 Tree Status', key: 'treeStatus', old: statusOld.join('\n'), new: statusNew.join('\n'), oldList: statusOld, newList: statusNew, different: statusDiffer },
+  ];
+  const changedLabels = rows.filter((r) => r.different).map((r) => ({
+    species: '樹種', height: '樹高', spread: '樹冠闊度', treeStatus: '樹木類別',
+  }[r.key]));
+  const diffCount = rows.filter((r) => r.different).length;
+  return { rows, diffCount, changed: diffCount > 0, changedLabels };
+}
+
 /**
  * Compare old vs new Form 2 using 目標物／風險摘要 + 已勾選 only:
  * Target Assessment, Risk Categorisation, Mitigation Measures,
@@ -1827,10 +1877,16 @@ export function compareAssessmentCheckedScope(oldRec, newRec) {
   const risks = compareRowTable(oldRec?.risks, newRec?.risks, RISK_COLS);
   const mitigations = compareRowTable(oldRec?.mitigations, newRec?.mitigations, MITIGATION_COLS);
   const checked = compareCheckedItems(oldRec?.checkedItems, newRec?.checkedItems);
+  const treeInfo = compareTreeInfoFields(oldRec, newRec);
   const scalarDiffs = scalars.filter((s) => s.different).length;
-  const diffCount = scalarDiffs + targets.diffCount + risks.diffCount + mitigations.diffCount + checked.diffCount;
+  // A Tree Status change is already counted inside 已勾選 when that section is listed there; don't count it twice.
+  const statusInChecked = checked.sections.some((g) => TREE_STATUS_SECTION_RE.test(g.section) && g.changed);
+  const statusRow = treeInfo.rows.find((r) => r.key === 'treeStatus');
+  const treeInfoCounted = treeInfo.diffCount - (statusInChecked && statusRow?.different ? 1 : 0);
+  const diffCount = scalarDiffs + targets.diffCount + risks.diffCount + mitigations.diffCount + checked.diffCount + treeInfoCounted;
   const changedSections = [];
-  // Report order: Target Assessment → 已勾選 → Risk Categorisation → Mitigation Measures → 風險摘要及備註
+  // Report order: Tree Information (樹種、樹高、樹冠闊度、樹木類別) → Target Assessment → 已勾選 → Risk Categorisation → Mitigation Measures → 風險摘要及備註
+  changedSections.push(...treeInfo.changedLabels);
   if (targets.changed) changedSections.push('目標物評估');
   if (checked.changed) changedSections.push('已勾選');
   if (risks.changed) changedSections.push('風險類別');
@@ -1842,6 +1898,7 @@ export function compareAssessmentCheckedScope(oldRec, newRec) {
     risks,
     mitigations,
     checked,
+    treeInfo,
     diffCount,
     changed: diffCount > 0,
     changedSections,
@@ -1863,7 +1920,7 @@ function indexRecordsByTreeId(records) {
  * Match old vs new Form 2 lists by normalized Tree ID (natural sort).
  * When one side has multiple PDFs for the same ID, the last after sortForm2Records is used
  * as the primary pair (latest inspection date when dates exist), with counts retained.
- * `changed` / `diffSummary` use the 目標物／風險摘要＋已勾選 scope; `fullDiffSummary` keeps all fields.
+ * `changed` / `diffSummary` use 樹木資料 (樹種、樹高、樹冠闊度、樹木類別已選) + 目標物／風險摘要＋已勾選; `fullDiffSummary` keeps all fields.
  */
 export function mergeOldNewByTreeId(oldRecords, newRecords) {
   const oldMap = indexRecordsByTreeId(oldRecords);

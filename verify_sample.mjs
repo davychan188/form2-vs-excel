@@ -1523,9 +1523,11 @@ assertIncludes('xlsx uses shared caption filter', checkedXlsxSrc2, 'filterDispla
   };
   const heightOnly = { ...baseA, height: '20', species: 'Other species' };
   const scopeH = compareAssessmentCheckedScope(baseA, heightOnly);
-  assertEqual('scope ignores height/species-only change', scopeH.changed, false, failures);
+  // 樹種／樹高 now count toward 有冇改 (user request t32u)
+  assertEqual('scope counts height/species change', scopeH.changed, true, failures);
+  assertEqual('scope height/species changed sections', scopeH.changedSections.join(','), '樹種,樹高', failures);
   const mergedH = mergeOldNewByTreeId([baseA], [{ ...heightOnly, treeId: 'FTA-T0012' }]);
-  assertEqual('merge height-only changed=false', mergedH[0].changed, false, failures);
+  assertEqual('merge height/species changed=true', mergedH[0].changed, true, failures);
   assertEqual('merge height-only fullDiffCount>0', mergedH[0].fullDiffCount > 0, true, failures);
 
   const changedB = {
@@ -1567,6 +1569,49 @@ assertIncludes('xlsx uses shared caption filter', checkedXlsxSrc2, 'filterDispla
   const renderOrder = ['Target Assessment 目標物評估', 'flRenderScopeChecked(', 'Risk Categorisation 風險類別', 'Mitigation Measures 緩減措施', '風險摘要及備註</h4>']
     .map((t) => renderBody.indexOf(t));
   assertEqual('render scope blocks in report order', renderOrder.every((v, i) => v >= 0 && (i === 0 || v > renderOrder[i - 1])) && renderBody.split('flRenderScopeChecked(').length === 2, true, failures);
+
+  // 樹木資料 block (樹種、樹高、樹冠闊度、樹木類別已選) is rendered before Target Assessment
+  const treeInfoCall = renderBody.indexOf('flRenderTreeInfo(');
+  assertEqual('render shows 樹木資料 before Target Assessment', treeInfoCall >= 0 && treeInfoCall < renderBody.indexOf('Target Assessment 目標物評估'), true, failures);
+  const extractSrc = readFileSync(join(__dirname, 'form2_extract.mjs'), 'utf8');
+  const tiSrcStart = extractSrc.indexOf('export function compareTreeInfoFields(');
+  const treeInfoBody = indexHtml.slice(indexHtml.indexOf('function flRenderTreeInfo('), indexHtml.indexOf('function flRenderAssessmentScope('))
+    + extractSrc.slice(tiSrcStart, extractSrc.indexOf('\n}\n', tiSrcStart));
+  for (const t of ['樹種', '樹高', '樹冠闊度', '樹木類別已選', '舊 Form 2', '新 Form 2', '不同']) {
+    assertIncludes('tree info renderer has ' + t, treeInfoBody, t, failures);
+  }
+  assertEqual('batch + single compare both use flRenderAssessmentScope', indexHtml.split('flRenderAssessmentScope(').length - 1 >= 3, true, failures);
+
+  const tiBase = {
+    species: 'Delonix regia', height: 10, spread: 12,
+    checkedItems: [{ section: 'Tree Status 樹木類別', label: 'Large Tree (DBH ≥ 500mm or overall height ≥ 9m) 大樹 (胸徑 ≥ 500毫米或高度 ≥ 9米)' }],
+  };
+  const tiSame = compareAssessmentCheckedScope(tiBase, { ...tiBase, species: 'Delonix regia／鳳凰木', height: '10.0' });
+  assertEqual('tree info same (species scientific name, numeric height)', tiSame.treeInfo.changed, false, failures);
+  assertEqual('tree info same -> no change', tiSame.changed, false, failures);
+  assertEqual('tree info rows order', tiSame.treeInfo.rows.map((r) => r.key).join(','), 'species,height,spread,treeStatus', failures);
+  assertEqual('tree info status shows checked Large Tree', tiSame.treeInfo.rows[3].old.startsWith('Large Tree'), true, failures);
+  const tiSpecies = compareAssessmentCheckedScope(tiBase, { ...tiBase, species: 'Ficus microcarpa' });
+  assertEqual('tree info species diff affects 有冇改', tiSpecies.changed && tiSpecies.changedSections[0] === '樹種', true, failures);
+  const tiHeight = compareAssessmentCheckedScope(tiBase, { ...tiBase, height: 11, spread: 9 });
+  assertEqual('tree info height/spread diff sections', tiHeight.changedSections.join(','), '樹高,樹冠闊度', failures);
+  const tiStatus = compareAssessmentCheckedScope(tiBase, { ...tiBase, checkedItems: [{ section: 'Tree Status 樹木類別', label: 'Other tree 其他樹木' }] });
+  assertEqual('tree info status diff affects 有冇改', tiStatus.treeInfo.rows[3].different && tiStatus.changed, true, failures);
+  // 已勾選 counts the status swap as 1 added + 1 removed; the 樹木類別 row must not add a third.
+  assertEqual('tree status diff not double counted', tiStatus.diffCount, 2, failures);
+  assertEqual('tree status listed first in changed sections', tiStatus.changedSections[0], '樹木類別', failures);
+
+  const bePath = process.env.BE_T0200_PDF || '';
+  if (bePath && existsSync(bePath)) {
+    const be = await extractForm2Metrics(pdfjsLib, new Uint8Array(readFileSync(bePath)), 'BE-T0200.pdf');
+    assertEqual('BE-T0200 treeId', be.treeId, 'BE-T0200', failures);
+    assertEqual('BE-T0200 species', be.species, 'Delonix regia', failures);
+    assertEqual('BE-T0200 height', Number(be.height), 10, failures);
+    assertEqual('BE-T0200 spread', Number(be.spread), 12, failures);
+    const beScope = compareAssessmentCheckedScope(be, be);
+    assertEqual('BE-T0200 checked Tree Status', /^Large Tree/.test(beScope.treeInfo.rows[3].old), true, failures);
+    assertEqual('BE-T0200 vs itself unchanged', beScope.changed, false, failures);
+  }
 
   assertIncludes('index dual old zone', indexHtml, 'id="flOldZone"', failures);
   assertIncludes('index dual new zone', indexHtml, 'id="flNewZone"', failures);
