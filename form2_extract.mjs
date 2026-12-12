@@ -1741,14 +1741,46 @@ function compareCheckedItems(oldItems, newItems) {
   const getSection = (name) => {
     const key = normScopeText(name) || '（未分類）';
     if (!sectionMap.has(key)) {
-      const g = { section: key, old: [], new: [], added: [], removed: [], same: [], changed: false };
+      const g = { section: key, old: [], new: [], added: [], removed: [], same: [], changed: false, page: null, y: null };
       sectionMap.set(key, g);
       sections.push(g);
     }
     return sectionMap.get(key);
   };
-  for (const it of a) getSection(it.section).old.push(normScopeText(it.label));
-  for (const it of b) getSection(it.section).new.push(normScopeText(it.label));
+  // Track the earliest form position (page, then top-to-bottom y) of each section.
+  const notePos = (g, it) => {
+    if (it?.page == null || it?.page === '') return;
+    const page = Number(it.page);
+    const y = it?.y == null ? NaN : Number(it.y);
+    if (!Number.isFinite(page)) return;
+    const yy = Number.isFinite(y) ? y : -Infinity;
+    if (g.page == null || page < g.page || (page === g.page && yy > g.y)) {
+      g.page = page;
+      g.y = yy;
+    }
+  };
+  for (const it of a) {
+    const g = getSection(it.section);
+    g.old.push(normScopeText(it.label));
+    notePos(g, it);
+  }
+  for (const it of b) {
+    const g = getSection(it.section);
+    g.new.push(normScopeText(it.label));
+    notePos(g, it);
+  }
+  // Order groups as they appear on the Form 2 (page order, top to bottom).
+  // Sections only present in the new Form slot in by their own position.
+  // Items without position info keep their original (extraction) order.
+  if (sections.some((g) => g.page != null)) {
+    const rank = new Map(sections.map((g, i) => [g, i]));
+    sections.sort((ga, gb) => {
+      if (ga.page != null && gb.page != null) {
+        return ga.page - gb.page || gb.y - ga.y || rank.get(ga) - rank.get(gb);
+      }
+      return rank.get(ga) - rank.get(gb);
+    });
+  }
 
   let added = 0;
   let removed = 0;
@@ -1798,11 +1830,12 @@ export function compareAssessmentCheckedScope(oldRec, newRec) {
   const scalarDiffs = scalars.filter((s) => s.different).length;
   const diffCount = scalarDiffs + targets.diffCount + risks.diffCount + mitigations.diffCount + checked.diffCount;
   const changedSections = [];
+  // Report order: Target Assessment → 已勾選 → Risk Categorisation → Mitigation Measures → 風險摘要及備註
   if (targets.changed) changedSections.push('目標物評估');
+  if (checked.changed) changedSections.push('已勾選');
   if (risks.changed) changedSections.push('風險類別');
   if (mitigations.changed) changedSections.push('緩減措施');
   for (const s of scalars) if (s.different) changedSections.push(s.label.split(' ')[0]);
-  if (checked.changed) changedSections.push('已勾選');
   return {
     scalars,
     targets,

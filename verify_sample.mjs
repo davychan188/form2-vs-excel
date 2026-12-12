@@ -1545,6 +1545,29 @@ assertIncludes('xlsx uses shared caption filter', checkedXlsxSrc2, 'filterDispla
   assertEqual('scope changed sections', scopeC.changedSections.join(','), '目標物評估,已勾選', failures);
   assertEqual('scope diffCount = 1 target cell + 1 added checked', scopeC.diffCount, 2, failures);
 
+  // changedSections follows Form 2 report order: 目標物評估 → 已勾選 → 風險類別 → 緩減措施 → 風險摘要及備註
+  const scopeAll = compareAssessmentCheckedScope(baseA, {
+    ...changedB,
+    risks: [{ ...baseA.risks[0], riskRating: 'High' }],
+    mitigations: [{ ...baseA.mitigations[0], measures: 'Others : Prune' }],
+    notes: 'changed notes',
+  });
+  assertEqual('scope changed sections in report order', scopeAll.changedSections.join(','), '目標物評估,已勾選,風險類別,緩減措施,備註', failures);
+  // 已勾選 groups follow form position: section only in new Form slots in by page/y
+  const scopePos = compareAssessmentCheckedScope(
+    { ...baseA, checkedItems: [{ section: 'Trunk Conditions 主幹狀況', label: 'Poor taper 不良漸尖生長', page: 3, y: 500 }] },
+    { ...baseA, checkedItems: [
+      { section: 'Trunk Conditions 主幹狀況', label: 'Poor taper 不良漸尖生長', page: 3, y: 500 },
+      { section: 'Site Conditions 場地狀況', label: 'Flat 平地', page: 2, y: 700 },
+    ] },
+  );
+  assertEqual('scope checked groups in form order', scopePos.checked.sections.map((g) => g.section).join(','), 'Site Conditions 場地狀況,Trunk Conditions 主幹狀況', failures);
+  const renderSrc = indexHtml.slice(indexHtml.indexOf('function flRenderAssessmentScope('));
+  const renderBody = renderSrc.slice(0, renderSrc.indexOf('\n}\n'));
+  const renderOrder = ['Target Assessment 目標物評估', 'flRenderScopeChecked(', 'Risk Categorisation 風險類別', 'Mitigation Measures 緩減措施', '風險摘要及備註</h4>']
+    .map((t) => renderBody.indexOf(t));
+  assertEqual('render scope blocks in report order', renderOrder.every((v, i) => v >= 0 && (i === 0 || v > renderOrder[i - 1])) && renderBody.split('flRenderScopeChecked(').length === 2, true, failures);
+
   assertIncludes('index dual old zone', indexHtml, 'id="flOldZone"', failures);
   assertIncludes('index dual new zone', indexHtml, 'id="flNewZone"', failures);
   assertIncludes('index review paste', indexHtml, 'id="flReviewPaste"', failures);
