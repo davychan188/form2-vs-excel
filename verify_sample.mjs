@@ -63,6 +63,7 @@ const {
   countForm2FieldDiffs,
   compareAssessmentCheckedScope,
   checkForm2TickConsistency,
+  checkPhotoCaptionTickConsistency,
   mitigationRowsToShow,
   buildForm2SearchBlob,
   tokenizeReviewPhrases,
@@ -1710,6 +1711,101 @@ assertIncludes('xlsx uses shared caption filter', checkedXlsxSrc2, 'filterDispla
 
   assertIncludes('index imports tick check', indexHtml, 'checkForm2TickConsistency', failures);
   assertIncludes('index shows tick check heading', indexHtml, '勾選一致性檢查', failures);
+
+  // t38u: 相片說明 ↔ 已剔一致性
+  const rootWoundTick = { section: 'Root Conditions 根部狀況', label: 'Wounds or mechanical injury 傷痕或機械破損' };
+  const trunkWoundTick = { section: 'Trunk Conditions 主幹狀況', label: 'Wounds or mechanical injury 傷痕或機械破損' };
+  const branchWoundTick = { section: 'Branch Conditions 樹枝狀況', label: 'Wounds or mechanical injury 傷痕或機械破損' };
+  const rootWoundMatch = checkPhotoCaptionTickConsistency({
+    photoCaptions: [{ caption: 'Wound on root' }],
+    checkedItems: [rootWoundTick],
+  });
+  assertEqual('wound on root + root tick consistent', rootWoundMatch.summary, '一致', failures);
+  assertEqual('wound on root match message', rootWoundMatch.matches.join('|'), '相片 Wound on root 與根部狀況 Wounds or mechanical injury 一致', failures);
+  const rootWoundNoTick = checkPhotoCaptionTickConsistency({
+    photoCaptions: [{ caption: 'Wound on root close up' }],
+    checkedItems: [],
+  });
+  assertEqual('wound on root without tick inconsistent', rootWoundNoTick.summary, '不一致', failures);
+  assertEqual('wound on root without tick message', rootWoundNoTick.issues.join('|'), '相片 Wound on root，但根部狀況未剔 Wounds or mechanical injury', failures);
+  const rootTickNoCaption = checkPhotoCaptionTickConsistency({
+    photoCaptions: [{ caption: 'Co-dominant branches' }, { caption: 'Whole view' }],
+    checkedItems: [rootWoundTick],
+  });
+  assertEqual('root tick without wound caption inconsistent', rootTickNoCaption.summary, '不一致', failures);
+  assertIncludes('root tick without caption message', rootTickNoCaption.issues.join('|'), '根部狀況已剔 Wounds or mechanical injury，但相片沒有 Wound on root', failures);
+  const rootNotTrunk = checkPhotoCaptionTickConsistency({
+    photoCaptions: [{ caption: 'Wound on root' }],
+    checkedItems: [trunkWoundTick],
+  });
+  assertEqual('wound on root does not satisfy trunk wound tick', rootNotTrunk.ok, false, failures);
+  assertEqual('root caption does not match trunk rule', rootNotTrunk.rules.find((x) => x.key === 'rootWound').status, 'caption_without_tick', failures);
+  assertEqual('trunk tick still needs trunk caption', rootNotTrunk.rules.find((x) => x.key === 'trunkWound').status, 'tick_without_caption', failures);
+  const noCaps = checkPhotoCaptionTickConsistency({
+    photoCaptions: [],
+    checkedItems: [trunkWoundTick],
+  });
+  assertEqual('no captions inconclusive summary', noCaps.summary, '沒有相片說明，未能對比', failures);
+  assertEqual('no captions inconclusive flag', noCaps.inconclusive, true, failures);
+  assertEqual('no captions not marked inconsistent', noCaps.ok, true, failures);
+
+  const ftaCap = checkPhotoCaptionTickConsistency(result);
+  assertEqual('FTA-T0012 caption-tick inconclusive', ftaCap.summary, '沒有相片說明，未能對比', failures);
+  assertEqual('FTA-T0012 caption-tick not inconsistent', ftaCap.ok, true, failures);
+
+  async function loadPdfRec(path, name) {
+    if (!existsSync(path)) return null;
+    return extractForm2Metrics(pdfjsLib, new Uint8Array(readFileSync(path)), name);
+  }
+  const be507Paths = [
+    '/home/box/agent-data/agents/6ad33a6d-5dac-4206-8517-e7ae375d1829/attachments/aa1253b67a548946a9dd5e7c9508e7ed52ce629eac612d61be8d02a43536ffcb.pdf',
+    '/workspace/f2cmp/BE-T0507.pdf',
+  ];
+  let be507Rec = null;
+  for (const bp of be507Paths) {
+    be507Rec = await loadPdfRec(bp, 'BE-T0507.pdf');
+    if (be507Rec) break;
+  }
+  if (be507Rec) {
+    const c = checkPhotoCaptionTickConsistency(be507Rec);
+    assertEqual('BE-T0507 caption-tick consistent', c.summary, '一致', failures);
+    assertEqual('BE-T0507 co-dominant matched', c.rules.find((x) => x.key === 'coDominant').status, 'match', failures);
+    assertEqual('BE-T0507 restricted root not a rule/issue', c.issues.some((m) => /Restricted|Root restriction/i.test(m)), false, failures);
+  }
+  const be200 = await loadPdfRec('/tmp/be-t0200.pdf', 'BE-T0200.pdf');
+  if (be200) {
+    const c = checkPhotoCaptionTickConsistency(be200);
+    assertEqual('BE-T0200 caption-tick consistent', c.summary, '一致', failures);
+    assertEqual('BE-T0200 girdling matched', c.rules.find((x) => x.key === 'girdlingRoot').status, 'match', failures);
+    assertEqual('BE-T0200 epiphytic matched', c.rules.find((x) => x.key === 'epiphytic').status, 'match', failures);
+    assertEqual('BE-T0200 co-dominant matched', c.rules.find((x) => x.key === 'coDominant').status, 'match', failures);
+  }
+  const ot9 = await loadPdfRec('/workspace/form2-sample-OT-T0009.pdf', 'OT-T0009.pdf');
+  if (ot9) {
+    const c = checkPhotoCaptionTickConsistency(ot9);
+    assertEqual('OT-T0009 caption-tick consistent', c.summary, '一致', failures);
+    assertEqual('OT-T0009 branch wound matched', c.rules.find((x) => x.key === 'branchWound').status, 'match', failures);
+    assertEqual('OT-T0009 co-dominant matched', c.rules.find((x) => x.key === 'coDominant').status, 'match', failures);
+  }
+  const ot15 = await loadPdfRec('/workspace/form2-sample-OT-T0015.pdf', 'OT-T0015.pdf');
+  if (ot15) {
+    const c = checkPhotoCaptionTickConsistency(ot15);
+    assertEqual('OT-T0015 caption-tick consistent', c.summary, '一致', failures);
+    assertEqual('OT-T0015 exposed root matched', c.rules.find((x) => x.key === 'exposedRoot').status, 'match', failures);
+    assertEqual('OT-T0015 restricted root not flagged', c.issues.some((m) => /Restricted|Root restriction/i.test(m)), false, failures);
+  }
+  const ot7 = await loadPdfRec('/workspace/form2-sample-OT-T0007.pdf', 'OT-T0007.pdf');
+  if (ot7) {
+    const c = checkPhotoCaptionTickConsistency(ot7);
+    assertEqual('OT-T0007 caption-tick consistent', c.summary, '一致', failures);
+    assertEqual('OT-T0007 lean matched', c.rules.find((x) => x.key === 'leaningTrunk').status, 'match', failures);
+    assertEqual('OT-T0007 co-dominant matched', c.rules.find((x) => x.key === 'coDominant').status, 'match', failures);
+  }
+
+  assertIncludes('index imports caption-tick check', indexHtml, 'checkPhotoCaptionTickConsistency', failures);
+  assertIncludes('index shows photo captions in compare', indexHtml, 'flRenderPhotoCaptions(oldRec, newRec)', failures);
+  assertIncludes('index shows caption-tick heading', indexHtml, '相片說明與已剔一致性', failures);
+
 
   assertIncludes('index dual old zone', indexHtml, 'id="flOldZone"', failures);
   assertIncludes('index dual new zone', indexHtml, 'id="flNewZone"', failures);

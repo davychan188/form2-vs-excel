@@ -1992,6 +1992,178 @@ export function checkForm2TickConsistency(rec) {
 }
 
 /**
+ * 相片說明 ↔ 已剔項目一致性（t38u）。
+ * - 無任何相片說明 →「沒有相片說明，未能對比」（唔將已剔缺陷標成不一致）
+ * - 通用說明（Tree location plan、Crown/Trunk/Root condition、Whole view）唔當缺陷
+ * - Restricted root / Root restriction 唔對應勾選、唔標示
+ * - 雙向：說明提到缺陷但未剔 ↔ 不一致；已剔但說明沒有 ↔ 不一致
+ */
+const PHOTO_CAPTION_TICK_RULES = [
+  {
+    key: 'rootWound',
+    captionLabel: 'Wound on root',
+    sectionLabel: '根部狀況',
+    tickLabel: 'Wounds or mechanical injury',
+    captionMatch: (cap) => {
+      const c = String(cap || '').toLowerCase();
+      if (!/\bwounds?\b/.test(c)) return false;
+      if (!/\broots?\b/.test(c)) return false;
+      return true;
+    },
+    tickMatch: (it) =>
+      /Root Conditions|根部狀況/i.test(String(it?.section || '')) &&
+      /Wounds or mechanical injury|傷痕或機械破損/i.test(String(it?.label || '')),
+  },
+  {
+    key: 'trunkWound',
+    captionLabel: 'Wound on trunk',
+    sectionLabel: '主幹狀況',
+    tickLabel: 'Wounds or mechanical injury',
+    captionMatch: (cap) => {
+      const c = String(cap || '').toLowerCase();
+      if (!/\bwounds?\b/.test(c)) return false;
+      if (!/\btrunk\b/.test(c)) return false;
+      return true;
+    },
+    tickMatch: (it) =>
+      /Trunk Conditions|主幹狀況/i.test(String(it?.section || '')) &&
+      /Wounds or mechanical injury|傷痕或機械破損/i.test(String(it?.label || '')),
+  },
+  {
+    key: 'branchWound',
+    captionLabel: 'Wound on branch',
+    sectionLabel: '樹枝狀況',
+    tickLabel: 'Wounds or mechanical injury',
+    captionMatch: (cap) => {
+      const c = String(cap || '').toLowerCase();
+      if (!/\bwounds?\b/.test(c)) return false;
+      if (!/\bbranch(es)?\b/.test(c)) return false;
+      return true;
+    },
+    tickMatch: (it) =>
+      /Branch Conditions|樹枝狀況/i.test(String(it?.section || '')) &&
+      /Wounds or mechanical injury|傷痕或機械破損/i.test(String(it?.label || '')),
+  },
+  {
+    key: 'coDominant',
+    captionLabel: 'Co-dominant branches',
+    sectionLabel: '樹枝狀況',
+    tickLabel: 'Co-dominant branches',
+    captionMatch: (cap) => /co-?dominant\s+branches?/i.test(String(cap || '')),
+    tickMatch: (it) =>
+      /Branch Conditions|樹枝狀況/i.test(String(it?.section || '')) &&
+      /Co-dominant branches|等勢枝/i.test(String(it?.label || '')),
+  },
+  {
+    key: 'girdlingRoot',
+    captionLabel: 'Girdling roots',
+    sectionLabel: '根部狀況',
+    tickLabel: 'Girdling root',
+    captionMatch: (cap) => /girdling\s+roots?/i.test(String(cap || '')),
+    tickMatch: (it) =>
+      /Root Conditions|根部狀況/i.test(String(it?.section || '')) &&
+      /Girdling roots?|纏繞根/i.test(String(it?.label || '')),
+  },
+  {
+    key: 'exposedRoot',
+    captionLabel: 'Exposed root',
+    sectionLabel: '根部狀況',
+    tickLabel: 'Exposed root',
+    captionMatch: (cap) => /exposed\s+roots?/i.test(String(cap || '')),
+    tickMatch: (it) =>
+      /Root Conditions|根部狀況/i.test(String(it?.section || '')) &&
+      /Exposed\s*roots?|根部外露/i.test(String(it?.label || '')),
+  },
+  {
+    key: 'leaningTrunk',
+    captionLabel: 'Leaning trunk',
+    sectionLabel: '傾斜',
+    tickLabel: 'Yes',
+    captionMatch: (cap) => /leaning\s+trunk/i.test(String(cap || '')),
+    tickMatch: (it) =>
+      /^Lean\s*傾斜/i.test(String(it?.section || '').trim()) &&
+      /^yes\b/i.test(String(it?.label || '').trim()),
+  },
+  {
+    key: 'epiphytic',
+    captionLabel: 'Epiphytic plants',
+    sectionLabel: '樹枝狀況',
+    tickLabel: 'Parasitic or epiphytic plants',
+    captionMatch: (cap) => /epiphytic\s+plants?/i.test(String(cap || '')),
+    tickMatch: (it) => /Parasitic or epiphytic plants|寄生或附生植物/i.test(String(it?.label || '')),
+  },
+];
+
+function captionTextOfEntry(entry) {
+  if (entry == null) return '';
+  if (typeof entry === 'string') return entry;
+  return entry.caption ?? '';
+}
+
+export function checkPhotoCaptionTickConsistency(rec) {
+  const rawCaptions = Array.isArray(rec?.photoCaptions) ? rec.photoCaptions : [];
+  const captionTexts = rawCaptions.map(captionTextOfEntry).filter((t) => String(t).trim());
+  const items = Array.isArray(rec?.checkedItems) ? rec.checkedItems : [];
+
+  if (!captionTexts.length) {
+    return {
+      hasCaptions: false,
+      ok: true,
+      inconclusive: true,
+      summary: '沒有相片說明，未能對比',
+      issues: [],
+      matches: [],
+      rules: [],
+    };
+  }
+
+  // Defect matching ignores generic captions; Restricted root is simply unmatched (no rule).
+  const specificCaptions = captionTexts.filter((c) => !isGenericPhotoCaption(c));
+  const issues = [];
+  const matches = [];
+  const ruleResults = [];
+
+  for (const rule of PHOTO_CAPTION_TICK_RULES) {
+    const captionHit = specificCaptions.some((c) => rule.captionMatch(c));
+    const tickHit = items.some((it) => rule.tickMatch(it));
+    let status = 'n/a';
+    if (captionHit && tickHit) {
+      status = 'match';
+      matches.push(
+        '相片 ' + rule.captionLabel + ' 與' + rule.sectionLabel + ' ' + rule.tickLabel + ' 一致'
+      );
+    } else if (captionHit && !tickHit) {
+      status = 'caption_without_tick';
+      issues.push(
+        '相片 ' + rule.captionLabel + '，但' + rule.sectionLabel + '未剔 ' + rule.tickLabel
+      );
+    } else if (!captionHit && tickHit) {
+      status = 'tick_without_caption';
+      issues.push(
+        rule.sectionLabel + '已剔 ' + rule.tickLabel + '，但相片沒有 ' + rule.captionLabel
+      );
+    }
+    ruleResults.push({
+      key: rule.key,
+      captionHit,
+      tickHit,
+      status,
+    });
+  }
+
+  return {
+    hasCaptions: true,
+    ok: issues.length === 0,
+    inconclusive: false,
+    summary: issues.length ? '不一致' : '一致',
+    issues,
+    matches,
+    rules: ruleResults,
+  };
+}
+
+
+/**
  * Compare old vs new Form 2 using 目標物／風險摘要 + 已勾選 only:
  * Target Assessment, Risk Categorisation, Mitigation Measures,
  * Overall tree risk rating, Overall residual risk, Next inspection date, Notes,

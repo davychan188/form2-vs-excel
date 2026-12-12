@@ -311,7 +311,7 @@
 <script type="module">
 import * as pdfjsLib from 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.min.mjs';
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.worker.min.mjs';
-import { extractForm2Metrics, normalizeTriageColour, normalizeSpeciesForCompare, isExcelSpeciesHeader, extractTreeSpeciesFromFlatText, speciesScientificNamesMatch, summarizeDailyOfficerCounts, isOverLimitRecord, renderDailyQuotaSummaryHtml, dailyQuotaExportRows, sortForm2Records, filterDisplayPhotoCaptions, filterDisplayCheckedItems, normalizeTreeIdKey, mergeOldNewByTreeId, compareAssessmentCheckedScope, checkForm2TickConsistency, FORM2_COMPARE_FIELDS, form2CompareFieldValue, form2FieldValuesDiffer, countForm2FieldDiffs, buildForm2SearchBlob, tokenizeReviewPhrases, reviewPhrasesInBlob, parseReviewRowsFromText, parseReviewRowsFromAoa, evaluateReviewFollowUp } from './form2_extract.mjs';
+import { extractForm2Metrics, normalizeTriageColour, normalizeSpeciesForCompare, isExcelSpeciesHeader, extractTreeSpeciesFromFlatText, speciesScientificNamesMatch, summarizeDailyOfficerCounts, isOverLimitRecord, renderDailyQuotaSummaryHtml, dailyQuotaExportRows, sortForm2Records, filterDisplayPhotoCaptions, filterDisplayCheckedItems, normalizeTreeIdKey, mergeOldNewByTreeId, compareAssessmentCheckedScope, checkForm2TickConsistency, checkPhotoCaptionTickConsistency, FORM2_COMPARE_FIELDS, form2CompareFieldValue, form2FieldValuesDiffer, countForm2FieldDiffs, buildForm2SearchBlob, tokenizeReviewPhrases, reviewPhrasesInBlob, parseReviewRowsFromText, parseReviewRowsFromAoa, evaluateReviewFollowUp } from './form2_extract.mjs';
 import { buildTargetAssessmentDocx, TARGET_ASSESSMENT_DOCX_FILENAME } from './form2_docx.mjs';
 import { buildTargetAssessmentWorkbookData, TARGET_ASSESSMENT_XLSX_FILENAME } from './form2_xlsx.mjs';
 import { buildCheckedItemsWorkbookData, CHECKED_ITEMS_XLSX_FILENAME, buildTreeIdPhotoCaptionsWorkbookData, TREE_ID_CAPTIONS_XLSX_FILENAME } from './form2_checked_xlsx.mjs';
@@ -939,6 +939,49 @@ function flRenderTickChecks(oldRec, newRec) {
   </tbody></table></div></div>`;
 }
 
+/** 單份 Form 2 相片說明 ↔ 已剔一致性結果。 */
+function flCaptionTickCheckHtml(rec) {
+  if (!rec || rec.error) return '<span class="muted">—</span>';
+  const c = checkPhotoCaptionTickConsistency(rec);
+  if (c.inconclusive) {
+    return `<span class="badge-same">未能對比</span><div class="muted">${escapeHtml(c.summary)}</div>`;
+  }
+  const head = c.ok ? '<span class="badge-same">一致</span>' : '<span class="badge-diff">不一致</span>';
+  const lines = [];
+  if (c.issues.length) {
+    for (const msg of c.issues) lines.push(`<div><span class="badge-diff">不一致</span> ${escapeHtml(msg)}</div>`);
+  } else if (c.matches.length) {
+    for (const msg of c.matches) lines.push(`<div><span class="badge-same">一致</span> ${escapeHtml(msg)}</div>`);
+  } else {
+    lines.push(`<div class="muted">沒有需要對比的缺陷說明／已剔項目</div>`);
+  }
+  return `${head}${lines.join('')}`;
+}
+
+/** 相片說明：舊 | 新並排（顯示過濾後）。新 Form 2 一側必須可見。 */
+function flRenderPhotoCaptions(oldRec, newRec) {
+  const oldCaps = filterDisplayPhotoCaptions(oldRec?.photoCaptions || []);
+  const newCaps = filterDisplayPhotoCaptions(newRec?.photoCaptions || []);
+  const oldHtml = oldCaps.length
+    ? `<ol style="margin:0 0 0 1.1em;padding:0;">${oldCaps.map((c) => `<li>${escapeHtml(c.caption)} <span class="muted">(p${c.page})</span></li>`).join('')}</ol>`
+    : '<span class="muted">沒有相片說明</span>';
+  const newHtml = newCaps.length
+    ? `<ol style="margin:0 0 0 1.1em;padding:0;">${newCaps.map((c) => `<li>${escapeHtml(c.caption)} <span class="muted">(p${c.page})</span></li>`).join('')}</ol>`
+    : '<span class="muted">沒有相片說明</span>';
+  return `<div class="fl-scope-block"><h4>相片說明</h4><div style="overflow-x:auto;"><table><thead><tr><th>項目</th><th>舊 Form 2</th><th>新 Form 2</th></tr></thead><tbody>
+    <tr><td>Photo captions</td><td style="white-space:normal;">${oldHtml}</td><td style="white-space:normal;">${newHtml}</td></tr>
+  </tbody></table></div></div>`;
+}
+
+/** 相片說明與已剔一致性：舊／新分開顯示。只作提示，不計入「有冇改」。 */
+function flRenderCaptionTickChecks(oldRec, newRec) {
+  return `<div class="fl-scope-block"><h4>相片說明與已剔一致性</h4><div style="overflow-x:auto;"><table><thead><tr><th>項目</th><th>舊 Form 2</th><th>新 Form 2</th></tr></thead><tbody>
+    <tr><td>相片說明 ↔ 已剔項目（例如 Wound on root ↔ 根部狀況 Wounds or mechanical injury）</td>
+      <td style="white-space:pre-wrap;">${flCaptionTickCheckHtml(oldRec)}</td>
+      <td style="white-space:pre-wrap;">${flCaptionTickCheckHtml(newRec)}</td></tr>
+  </tbody></table></div></div>`;
+}
+
 function flCheckedLabelHtml(label, cls) {
   return `<li class="${cls}">${escapeHtml(label)}</li>`;
 }
@@ -990,6 +1033,8 @@ function flRenderAssessmentScope(oldRec, newRec, scope = null) {
   html += flRenderTickChecks(oldRec, newRec);
   html += flRenderScopeRowTable('Target Assessment 目標物評估', sc.targets);
   html += flRenderScopeChecked(sc.checked);
+  html += flRenderPhotoCaptions(oldRec, newRec);
+  html += flRenderCaptionTickChecks(oldRec, newRec);
   html += flRenderScopeRowTable('Risk Categorisation 風險類別', sc.risks);
   html += flRenderScopeRowTable('Mitigation Measures 緩減措施', sc.mitigations);
   html += '<div class="fl-scope-block"><h4>風險摘要及備註</h4><div style="overflow-x:auto;"><table><thead><tr><th>項目</th><th>舊 Form 2</th><th>新 Form 2</th></tr></thead><tbody>';
@@ -1819,6 +1864,8 @@ function taRenderResults() {
       }
       html += '</ol>';
     }
+    html += '<h4>相片說明與已剔一致性</h4>';
+    html += `<div class="notes-block">${flCaptionTickCheckHtml(r)}</div>`;
     html += '</div></div>';
   });
   taResultContent.innerHTML = html;

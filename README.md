@@ -3,9 +3,9 @@
 網頁工具（[GitHub Pages](https://davychan188.github.io/form2-vs-excel/)）：
 
 1. **Form 2 vs Excel** — 用 Tree ID 對比 Height／Crown Spread／Aggregated DBH／樹種／分流顏色（Excel 有對應欄才一併對比；沒有仍顯示 PDF 值）
-2. **舊／新 Form 2 多棵對比＋Review** — 左邊舊、右邊新（各可多份 PDF），按 Dept. Tree ID 一次對晒；**有冇改以「樹木資料＋目標物／風險摘要＋已勾選」為準**（樹種、樹高、樹冠闊度、Aggregated DBH 總胸徑、樹木類別已選、目標物評估、風險類別、緩減措施、綜合樹木風險／剩餘風險、下次檢查日期、備註、已勾選項目），其他欄位（巡查日期、相片說明等）收喺摺疊「其他欄位」；可另上載／貼上 Review 表（樹木號碼＋說明）睇 Form 2 有冇改，同 Review 片語有冇出現喺新 Form 抽出文字。仍可揀單對深入對比。
+2. **舊／新 Form 2 多棵對比＋Review** — 左邊舊、右邊新（各可多份 PDF），按 Dept. Tree ID 一次對晒；**有冇改以「樹木資料＋目標物／風險摘要＋已勾選」為準**（樹種、樹高、樹冠闊度、Aggregated DBH 總胸徑、樹木類別已選、目標物評估、風險類別、緩減措施、綜合樹木風險／剩餘風險、下次檢查日期、備註、已勾選項目），主對比會顯示相片說明（舊｜新）同「相片說明與已剔一致性」；其他欄位（巡查日期等）收喺摺疊「其他欄位」；可另上載／貼上 Review 表（樹木號碼＋說明）睇 Form 2 有冇改，同 Review 片語有冇出現喺新 Form 抽出文字。仍可揀單對深入對比。
 3. **巡查時間間隔** — 同一人員同日 ≥ 20 分鐘；同一巡查人員每日最多 15 份 Form 2（按巡查人員 + 巡檢日期計算，超出會標紅並列出摘要）；另檢查 Last Inspection Date；表格同 Excel 匯出亦顯示樹高、樹冠闊度、Aggregated DBH、分流顏色，並附「每日份數」工作表
-4. **目標物／風險摘要＋已勾選／相片說明** — 一次上載、一次分析，同時抽出 Target Assessment、Risk Categorisation、Mitigation Measures、Notes、綜合風險評級、下次檢查日期、已勾選（☑）項目（按章節分組）同相片說明。可匯出 Word（.docx）、目標物 Excel（`Form2_Target_Assessment_Summary.xlsx`；摘要、Target Assessment、Risk Categorisation、Mitigation Measures）同已勾選／相片 Excel（`Form2_Checked_Items_and_Photo_Captions.xlsx`；摘要、已勾選項目、相片說明）。
+4. **目標物／風險摘要＋已勾選／相片說明** — 一次上載、一次分析，同時抽出 Target Assessment、Risk Categorisation、Mitigation Measures、Notes、綜合風險評級、下次檢查日期、已勾選（☑）項目（按章節分組）同相片說明，並檢查相片說明與已剔項目是否一致（例如 Wound on root ↔ 根部狀況 Wounds or mechanical injury；無相片說明則顯示未能對比）。可匯出 Word（.docx）、目標物 Excel（`Form2_Target_Assessment_Summary.xlsx`；摘要、Target Assessment、Risk Categorisation、Mitigation Measures）同已勾選／相片 Excel（`Form2_Checked_Items_and_Photo_Captions.xlsx`；摘要、已勾選項目、相片說明）。
 
 舊／新對比結果表顯示每個樹木號碼狀態（兩邊都有／只有舊／只有新）同「樹木資料＋目標物／風險摘要＋已勾選」有冇改動，可展開舊｜新並排對照；單對深入對比仍然可用。
 
@@ -25,7 +25,7 @@ Tree Species／樹種以標籤右側座標提取（截於分流顏色欄之前�
 
 ## 已勾選項目同相片說明
 
-Form 2（JasperReports）文字層直接包含 Unicode 勾選符號 `☑`／`☐`（通常不是 AcroForm widget）。工具報告 `☑`（以及 ✔／✓）同填滿圓點 `⚫` 對應嘅選項標籤（空心 `⚪`／`☐` 不當成已選），並按最近章節標題分組。畫面同「已勾選／相片 Excel」會隱藏整個 Site changes 場地改變、Soil conditions 土壤情況、Soil crack or crack behind lean、Tree failure record 樹木倒塌記錄、Brown Root Rot disease record 褐根病記錄、Wildlife or nesting site 野生動物或鳥巢、Cable or brace 鋼索或支架、Advanced assessment 進一步檢查、Inspection limitations 檢查限制；Tree vigor、Wind exposure、Crown density、Crown load、Foliage、Leaf size 若選咗 Normal 亦唔顯示；Lean 若只係 None／沒／沒有就唔顯示，Yes 或其他非 None 嘅傾斜選項先顯示。相片說明取自「Attached Information 附夾資料」之後、Declaration 之前各頁嘅說明文字（例如 `Wholeview`、`Restricted root`）；無文字說明嘅附夾頁會得到空清單。畫面同 Excel 會隱藏一般性相片說明（Tree location plan、Crown condition、Trunk condition、Root condition、Whole view／Wholeview），除非該份 Form 2 冇其他更具體嘅相片說明；如果過濾後會變成空清單，就保留呢啲一般性說明。 另外有「匯出相片說明 Excel」掣，下載 `Form2_TreeID_Photo_Captions.xlsx`：一個工作表「樹木號碼＋相片說明」，欄位只有 樹木號碼 (Dept. Tree ID) 同 相片說明；每個樹木號碼只有一行，同一 Tree ID 喺多份 PDF 嘅（過濾後）相片說明會合併入同一個儲存格，以換行分隔，相同嘅相片說明只保留一次；冇可顯示相片說明嘅樹木號碼會略過（唔留空白行）；記錄按 Dept. Tree ID 排序；冇檔名同 File Ref. 欄。
+Form 2（JasperReports）文字層直接包含 Unicode 勾選符號 `☑`／`☐`（通常不是 AcroForm widget）。工具報告 `☑`（以及 ✔／✓）同填滿圓點 `⚫` 對應嘅選項標籤（空心 `⚪`／`☐` 不當成已選），並按最近章節標題分組。畫面同「已勾選／相片 Excel」會隱藏整個 Site changes 場地改變、Soil conditions 土壤情況、Soil crack or crack behind lean、Tree failure record 樹木倒塌記錄、Brown Root Rot disease record 褐根病記錄、Wildlife or nesting site 野生動物或鳥巢、Cable or brace 鋼索或支架、Advanced assessment 進一步檢查、Inspection limitations 檢查限制；Tree vigor、Wind exposure、Crown density、Crown load、Foliage、Leaf size 若選咗 Normal 亦唔顯示；Lean 若只係 None／沒／沒有就唔顯示，Yes 或其他非 None 嘅傾斜選項先顯示。相片說明取自「Attached Information 附夾資料」之後、Declaration 之前各頁嘅說明文字（例如 `Wholeview`、`Restricted root`）；無文字說明嘅附夾頁會得到空清單。畫面同 Excel 會隱藏一般性相片說明（Tree location plan、Crown condition、Trunk condition、Root condition、Whole view／Wholeview），除非該份 Form 2 冇其他更具體嘅相片說明；如果過濾後會變成空清單，就保留呢啲一般性說明。另設「相片說明與已剔一致性」：會將具體相片說明（例如 Wound on root／trunk／branch、Co-dominant branches、Girdling roots、Exposed root、Leaning trunk、Epiphytic plants）對應已剔項目；Restricted root／Root restriction 同一般性說明唔標示；無任何相片說明時顯示「沒有相片說明，未能對比」，唔會將已剔缺陷一律標成不一致。 另外有「匯出相片說明 Excel」掣，下載 `Form2_TreeID_Photo_Captions.xlsx`：一個工作表「樹木號碼＋相片說明」，欄位只有 樹木號碼 (Dept. Tree ID) 同 相片說明；每個樹木號碼只有一行，同一 Tree ID 喺多份 PDF 嘅（過濾後）相片說明會合併入同一個儲存格，以換行分隔，相同嘅相片說明只保留一次；冇可顯示相片說明嘅樹木號碼會略過（唔留空白行）；記錄按 Dept. Tree ID 排序；冇檔名同 File Ref. 欄。
 
 ## 驗證
 
