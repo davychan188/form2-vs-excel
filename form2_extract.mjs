@@ -1658,13 +1658,13 @@ function normScopeText(v) {
   return String(v ?? '').replace(/\s+/g, ' ').trim();
 }
 
+// 舊／新 Form 2 對比不顯示「可否移除 Remove?」「可否限制 Restrict?」，亦不計入差異（t35u）。
+// 抽取／匯出分頁「目標物／風險摘要＋已勾選／相片說明」仍保留呢兩欄。
 const TARGET_COLS = [
   ['no', '目標物編號'],
   ['description', '目標物的描述 Target Description'],
   ['zone', '目標物範圍 Target Zone'],
   ['occupancy', '佔用率 Occupancy'],
-  ['remove', '可否移除 Remove?'],
-  ['restrict', '可否限制 Restrict?'],
 ];
 const RISK_COLS = [
   ['no', '編號'],
@@ -1678,8 +1678,8 @@ const RISK_COLS = [
   ['consequences', '後果'],
   ['riskRating', '風險評級'],
 ];
+// 目標物編號 1/2/3 唔當作緩減措施差異（t35u），所以唔放入比較欄。
 const MITIGATION_COLS = [
-  ['no', '目標物編號'],
   ['treePart', '樹木部分 Tree Part'],
   ['measures', '緩減措施 Mitigation Measures'],
   ['completionDate', '預算完成日期'],
@@ -1864,6 +1864,133 @@ export function compareTreeInfoFields(oldRec, newRec) {
   return { rows, diffCount, changed: diffCount > 0, changedLabels };
 }
 
+const MITIGATION_CONTENT_KEYS = ['treePart', 'measures', 'completionDate', 'residualRisk'];
+
+function mitigationContentKey(row) {
+  return MITIGATION_CONTENT_KEYS.map((k) => normScopeText(row?.[k])).join('\u0001');
+}
+
+/**
+ * 緩減措施通常有 3 行，內容相同（t35u）。每邊第 2、3 行如果同該邊第 1 行內容一樣，就當作重複。
+ * 保留第 1 行；之後某一行，只要舊或新任何一邊嗰行同該邊第 1 行內容不同先保留。
+ * 一邊有該行、另一邊冇：如果有嗰行同自己第 1 行一樣，只係重複行數唔同，唔當作內容差異。
+ * 比較內容：樹木部分、緩減措施、預算完成日期、剩餘風險；目標物編號唔計。
+ * @returns {number[]} 保留嘅原始行索引（0-based）
+ */
+export function mitigationRowsToShow(oldRows, newRows) {
+  const a = oldRows || [];
+  const b = newRows || [];
+  const n = Math.max(a.length, b.length);
+  if (!n) return [];
+  const keep = [0];
+  const laterDiffers = (rows, i) => i < rows.length && mitigationContentKey(rows[i]) !== mitigationContentKey(rows[0]);
+  for (let i = 1; i < n; i++) {
+    if (laterDiffers(a, i) || laterDiffers(b, i)) keep.push(i);
+  }
+  return keep;
+}
+
+function compareMitigationTable(oldRows, newRows) {
+  const a = oldRows || [];
+  const b = newRows || [];
+  const keep = mitigationRowsToShow(a, b);
+  const table = compareRowTable(keep.map((i) => a[i]), keep.map((i) => b[i]), MITIGATION_COLS);
+  table.rows.forEach((row, j) => {
+    const i = keep[j];
+    row.sourceIndex = i;
+    const noOld = row.old ? normScopeText(row.old.no) : '';
+    const noNew = row.new ? normScopeText(row.new.no) : '';
+    row.labelNo = noOld || noNew || String(i + 1);
+  });
+  table.collapsed = Math.max(a.length, b.length) - keep.length;
+  return table;
+}
+
+const LOCATION_TYPE_SECTION_RE = /Location Type|地點類別/i;
+const TREE_PIT_LABEL_RE = /Tree pit\s*\/\s*Tree ring|樹穴\s*\/\s*樹圈/i;
+const LARGE_TREE_LABEL_RE = /Large Tree|大樹/i;
+
+function firstFiniteNumber(v) {
+  const s = String(v ?? '').replace(/,/g, '').trim();
+  if (!s) return null;
+  const m = s.match(/-?\d+(?:\.\d+)?/);
+  if (m && Number.isFinite(Number(m[0]))) return Number(m[0]);
+  return null;
+}
+
+/**
+ * 單份 Form 2 勾選一致性（t36u）。用未過濾嘅 checkedItems，避免顯示過濾收埋 Tree pit / Large Tree。
+ * - 分流顏色 Orange：Location Type「Tree pit/Tree ring 樹穴/樹圈」必須已剔。
+ * - 樹高 ≥ 9 m 或 Aggregated DBH 總胸徑 ≥ 500 mm：Tree Status「Large Tree … 大樹」必須已剔。
+ * 反方向（唔係 Orange 但剔咗 Tree pit、細樹剔咗 Large Tree）唔標示。
+ */
+export function checkForm2TickConsistency(rec) {
+  const items = Array.isArray(rec?.checkedItems) ? rec.checkedItems : [];
+  const triageRaw = normScopeText(rec?.triage);
+  const triage = normalizeTriageColour(triageRaw) || triageRaw;
+  const isOrange = /^orange$/i.test(String(triage).trim());
+  const treePitTicked = items.some((it) => TREE_PIT_LABEL_RE.test(String(it?.label || '')));
+  const largeTreeTicked = items.some((it) => {
+    const section = String(it?.section || '');
+    const label = String(it?.label || '').trim();
+    if (!LARGE_TREE_LABEL_RE.test(label)) return false;
+    return !section || TREE_STATUS_SECTION_RE.test(section);
+  });
+  const height = firstFiniteNumber(rec?.height);
+  const dbh = firstFiniteNumber(rec?.dbh);
+  const largeRequired = (height != null && height >= 9) || (dbh != null && dbh >= 500);
+
+  const rules = [];
+  if (isOrange) {
+    rules.push({
+      key: 'orangeTreePit',
+      applies: true,
+      pass: treePitTicked,
+      message: treePitTicked
+        ? '分流顏色 Orange，已剔 Tree pit/Tree ring'
+        : '分流顏色 Orange，但未剔 Tree pit/Tree ring',
+    });
+  } else {
+    rules.push({
+      key: 'orangeTreePit',
+      applies: false,
+      pass: true,
+      message: '分流顏色 ' + (triage || '未能提取') + '，唔使剔 Tree pit/Tree ring',
+    });
+  }
+  if (largeRequired) {
+    rules.push({
+      key: 'largeTree',
+      applies: true,
+      pass: largeTreeTicked,
+      message: largeTreeTicked
+        ? '樹高 ≥ 9 m 或總胸徑 ≥ 500 mm，已剔 Large Tree'
+        : '樹高 ≥ 9 m 或總胸徑 ≥ 500 mm，但未剔 Large Tree',
+    });
+  } else {
+    rules.push({
+      key: 'largeTree',
+      applies: false,
+      pass: true,
+      message: '樹高 < 9 m 及總胸徑 < 500 mm，唔使剔 Large Tree',
+    });
+  }
+  const issues = rules.filter((r) => r.applies && !r.pass).map((r) => r.message);
+  return {
+    triage: String(triage || ''),
+    height,
+    dbh,
+    isOrange,
+    treePitTicked,
+    largeTreeTicked,
+    largeRequired,
+    rules,
+    issues,
+    ok: issues.length === 0,
+    summary: issues.length ? '不符合' : '符合',
+  };
+}
+
 /**
  * Compare old vs new Form 2 using 目標物／風險摘要 + 已勾選 only:
  * Target Assessment, Risk Categorisation, Mitigation Measures,
@@ -1878,7 +2005,7 @@ export function compareAssessmentCheckedScope(oldRec, newRec) {
   });
   const targets = compareRowTable(oldRec?.targets, newRec?.targets, TARGET_COLS);
   const risks = compareRowTable(oldRec?.risks, newRec?.risks, RISK_COLS);
-  const mitigations = compareRowTable(oldRec?.mitigations, newRec?.mitigations, MITIGATION_COLS);
+  const mitigations = compareMitigationTable(oldRec?.mitigations, newRec?.mitigations);
   const checked = compareCheckedItems(oldRec?.checkedItems, newRec?.checkedItems);
   const treeInfo = compareTreeInfoFields(oldRec, newRec);
   const scalarDiffs = scalars.filter((s) => s.different).length;

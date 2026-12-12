@@ -311,7 +311,7 @@
 <script type="module">
 import * as pdfjsLib from 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.min.mjs';
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.worker.min.mjs';
-import { extractForm2Metrics, normalizeTriageColour, normalizeSpeciesForCompare, isExcelSpeciesHeader, extractTreeSpeciesFromFlatText, speciesScientificNamesMatch, summarizeDailyOfficerCounts, isOverLimitRecord, renderDailyQuotaSummaryHtml, dailyQuotaExportRows, sortForm2Records, filterDisplayPhotoCaptions, filterDisplayCheckedItems, normalizeTreeIdKey, mergeOldNewByTreeId, compareAssessmentCheckedScope, FORM2_COMPARE_FIELDS, form2CompareFieldValue, form2FieldValuesDiffer, countForm2FieldDiffs, buildForm2SearchBlob, tokenizeReviewPhrases, reviewPhrasesInBlob, parseReviewRowsFromText, parseReviewRowsFromAoa, evaluateReviewFollowUp } from './form2_extract.mjs';
+import { extractForm2Metrics, normalizeTriageColour, normalizeSpeciesForCompare, isExcelSpeciesHeader, extractTreeSpeciesFromFlatText, speciesScientificNamesMatch, summarizeDailyOfficerCounts, isOverLimitRecord, renderDailyQuotaSummaryHtml, dailyQuotaExportRows, sortForm2Records, filterDisplayPhotoCaptions, filterDisplayCheckedItems, normalizeTreeIdKey, mergeOldNewByTreeId, compareAssessmentCheckedScope, checkForm2TickConsistency, FORM2_COMPARE_FIELDS, form2CompareFieldValue, form2FieldValuesDiffer, countForm2FieldDiffs, buildForm2SearchBlob, tokenizeReviewPhrases, reviewPhrasesInBlob, parseReviewRowsFromText, parseReviewRowsFromAoa, evaluateReviewFollowUp } from './form2_extract.mjs';
 import { buildTargetAssessmentDocx, TARGET_ASSESSMENT_DOCX_FILENAME } from './form2_docx.mjs';
 import { buildTargetAssessmentWorkbookData, TARGET_ASSESSMENT_XLSX_FILENAME } from './form2_xlsx.mjs';
 import { buildCheckedItemsWorkbookData, CHECKED_ITEMS_XLSX_FILENAME, buildTreeIdPhotoCaptionsWorkbookData, TREE_ID_CAPTIONS_XLSX_FILENAME } from './form2_checked_xlsx.mjs';
@@ -893,7 +893,12 @@ function flRenderScopeRowTable(title, table) {
   table.rows.forEach((row, i) => {
     const noOld = row.old ? String(row.old.no ?? '').trim() : '';
     const noNew = row.new ? String(row.new.no ?? '').trim() : '';
-    const rowLabel = (noOld && noNew && noOld !== noNew) ? `${noOld} → ${noNew}` : (noOld || noNew || String(i + 1));
+    let rowLabel = (noOld && noNew && noOld !== noNew) ? `${noOld} → ${noNew}` : (noOld || noNew || String(i + 1));
+    // 緩減措施合併重複行後，用原本行號做標籤（目標物編號本身唔當作差異）。
+    if (row.sourceIndex != null) {
+      const orig = String(row.sourceIndex + 1);
+      rowLabel = (noOld && noNew && noOld !== noNew) ? `${noOld} → ${noNew}` : orig;
+    }
     const cells = row.cells.filter((c) => c.key !== 'no');
     cells.forEach((c, j) => {
       html += `<tr class="${c.different ? 'diff-row' : ''}">`;
@@ -906,7 +911,32 @@ function flRenderScopeRowTable(title, table) {
     });
   });
   html += '</tbody></table></div></div>';
+  if (table.collapsed > 0) {
+    html += `<div class="muted" style="font-size:0.8rem;margin-top:2px;">內容相同嘅重複行已合併，只列出第 1 行；其他行內容不同先另外列出。</div>`;
+  }
   return html;
+}
+
+/** 單份 Form 2 勾選一致性結果（Orange → Tree pit；樹高 ≥ 9 m 或總胸徑 ≥ 500 mm → Large Tree）。 */
+function flTickCheckHtml(rec) {
+  if (!rec || rec.error) return '<span class="muted">—</span>';
+  const c = checkForm2TickConsistency(rec);
+  const lines = c.rules.map((r) => {
+    if (r.applies && !r.pass) return `<div><span class="badge-diff">不符合</span> ${escapeHtml(r.message)}</div>`;
+    if (r.applies) return `<div><span class="badge-same">符合</span> ${escapeHtml(r.message)}</div>`;
+    return `<div class="muted">${escapeHtml(r.message)}</div>`;
+  });
+  const head = c.ok ? '<span class="badge-same">符合</span>' : '<span class="badge-diff">不符合</span>';
+  return `${head}${lines.join('')}`;
+}
+
+/** 勾選一致性檢查：舊 Form 2 同新 Form 2 分開顯示。只作提示，不計入「有冇改」。 */
+function flRenderTickChecks(oldRec, newRec) {
+  return `<div class="fl-scope-block"><h4>勾選一致性檢查</h4><div style="overflow-x:auto;"><table><thead><tr><th>項目</th><th>舊 Form 2</th><th>新 Form 2</th></tr></thead><tbody>
+    <tr><td>Orange 要剔 Tree pit/Tree ring；樹高 ≥ 9 m 或總胸徑 ≥ 500 mm 要剔 Large Tree</td>
+      <td style="white-space:pre-wrap;">${flTickCheckHtml(oldRec)}</td>
+      <td style="white-space:pre-wrap;">${flTickCheckHtml(newRec)}</td></tr>
+  </tbody></table></div></div>`;
 }
 
 function flCheckedLabelHtml(label, cls) {
@@ -957,6 +987,7 @@ function flRenderAssessmentScope(oldRec, newRec, scope = null) {
     sc.changed ? `<span class="badge-diff">有改動（${sc.diffCount} 處）：${escapeHtml(sc.changedSections.join('、'))}</span>` : '<span class="badge-same">無改動</span>'
   }</div>`;
   html += flRenderTreeInfo(sc.treeInfo);
+  html += flRenderTickChecks(oldRec, newRec);
   html += flRenderScopeRowTable('Target Assessment 目標物評估', sc.targets);
   html += flRenderScopeChecked(sc.checked);
   html += flRenderScopeRowTable('Risk Categorisation 風險類別', sc.risks);
@@ -1743,6 +1774,8 @@ function taRenderResults() {
       ${taIdent('Overall residual risk 綜合剩餘風險', r.overallResidualRisk)}
       ${taIdent('Next inspection date 下次檢查日期', r.nextInspectionDate)}
     </div>`;
+    html += '<h4>勾選一致性檢查</h4>';
+    html += `<div class="notes-block">${flTickCheckHtml(r)}</div>`;
     html += '<h4>Target Assessment 目標物評估</h4>';
     html += taTable(
       ['目標物編號', '目標物的描述 Target Description', '目標物範圍 Target Zone', '佔用率 Occupancy', '可否移除 Remove?', '可否限制 Restrict?'],

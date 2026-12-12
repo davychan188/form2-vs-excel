@@ -62,6 +62,8 @@ const {
   mergeOldNewByTreeId,
   countForm2FieldDiffs,
   compareAssessmentCheckedScope,
+  checkForm2TickConsistency,
+  mitigationRowsToShow,
   buildForm2SearchBlob,
   tokenizeReviewPhrases,
   reviewPhrasesInBlob,
@@ -1624,6 +1626,90 @@ assertIncludes('xlsx uses shared caption filter', checkedXlsxSrc2, 'filterDispla
     assertEqual('BE-T0200 tree info DBH row', String(beScope.treeInfo.rows[3].old), '540', failures);
     assertEqual('BE-T0200 vs itself unchanged', beScope.changed, false, failures);
   }
+
+  // t35u: 舊／新對比隱藏 Remove / Restrict，只有呢兩欄唔同唔計目標物差異
+  const rrBase = {
+    treeId: 'RR-T0001',
+    targets: [
+      { no: '1', description: 'People', zone: 'Within dripline', occupancy: 'Frequent', remove: 'N', restrict: 'N' },
+      { no: '2', description: 'Buildings', zone: 'Within 1.5 X Ht.', occupancy: 'Constant', remove: 'N', restrict: 'N' },
+    ],
+    mitigations: [
+      { no: '1', treePart: 'Whole Tree', measures: 'Reinspection within 12 months', completionDate: '01/01/2027', residualRisk: 'Low' },
+      { no: '2', treePart: 'Whole Tree', measures: 'Reinspection within 12 months', completionDate: '01/01/2027', residualRisk: 'Low' },
+      { no: '3', treePart: 'Whole Tree', measures: 'Reinspection within 12 months', completionDate: '01/01/2027', residualRisk: 'Low' },
+    ],
+  };
+  const rrNew = { ...rrBase, targets: rrBase.targets.map((t) => ({ ...t, remove: 'Y', restrict: 'Y' })) };
+  const rrScope = compareAssessmentCheckedScope(rrBase, rrNew);
+  assertEqual('compare target columns hide remove/restrict', rrScope.targets.columns.map((c) => c.key).join(','), 'no,description,zone,occupancy', failures);
+  assertEqual('remove/restrict-only difference not a target diff', rrScope.targets.changed || rrScope.targets.diffCount !== 0, false, failures);
+  assertEqual('remove/restrict-only difference not 有冇改', rrScope.changed, false, failures);
+  const descNew = { ...rrBase, targets: rrBase.targets.map((t, i) => (i === 0 ? { ...t, description: 'Vehicles' } : t)) };
+  assertEqual('real target description diff still counted', compareAssessmentCheckedScope(rrBase, descNew).targets.changed, true, failures);
+
+  // t35u: 緩減措施重複行合併
+  const mitSame = compareAssessmentCheckedScope(rrBase, rrBase);
+  assertEqual('identical mitigation rows collapse to one', mitSame.mitigations.rows.length, 1, failures);
+  assertEqual('collapsed mitigation rows not counted', mitSame.mitigations.diffCount, 0, failures);
+  const mitNoOnly = { ...rrBase, mitigations: rrBase.mitigations.map((m, i) => ({ ...m, no: String(i + 4) })) };
+  const mitNoScope = compareAssessmentCheckedScope(rrBase, mitNoOnly);
+  assertEqual('mitigation target number alone is not a difference', mitNoScope.mitigations.changed || mitNoScope.changed, false, failures);
+  const mitLater = { ...rrBase, mitigations: rrBase.mitigations.map((m, i) => (i === 2 ? { ...m, residualRisk: 'Moderate' } : m)) };
+  const mitLaterScope = compareAssessmentCheckedScope(rrBase, mitLater);
+  assertEqual('differing later mitigation row still shown', mitLaterScope.mitigations.rows.map((r) => r.sourceIndex).join(','), '0,2', failures);
+  assertEqual('differing later mitigation row counted once', mitLaterScope.mitigations.diffCount, 1, failures);
+  assertEqual('differing later mitigation row affects 有冇改', mitLaterScope.changed, true, failures);
+  const mitFewer = { ...rrBase, mitigations: rrBase.mitigations.slice(0, 1) };
+  assertEqual('missing repeated identical mitigation rows not a difference', compareAssessmentCheckedScope(rrBase, mitFewer).mitigations.changed, false, failures);
+  const mitOldLater = { ...rrBase, mitigations: rrBase.mitigations.map((m, i) => (i === 1 ? { ...m, treePart: 'Crown' } : m)) };
+  assertEqual('old-side later mitigation row differs is shown', compareAssessmentCheckedScope(mitOldLater, rrBase).mitigations.rows.map((r) => r.sourceIndex).join(','), '0,1', failures);
+
+  // t36u: 勾選一致性
+  const pit = { section: 'Location Type 地點類別', label: 'Tree pit/Tree ring 樹穴/樹圈' };
+  const large = { section: 'Tree Status 樹木類別', label: 'Large Tree (DBH ≥ 500mm or overall height ≥ 9m) 大樹 (胸徑 ≥ 500毫米或高度 ≥ 9米)' };
+  const orangeNoPit = checkForm2TickConsistency({ triage: 'Orange', height: 6, dbh: 200, checkedItems: [] });
+  assertEqual('Orange without Tree pit fails', orangeNoPit.ok, false, failures);
+  assertEqual('Orange without Tree pit message', orangeNoPit.issues.join('|'), '分流顏色 Orange，但未剔 Tree pit/Tree ring', failures);
+  const orangePit = checkForm2TickConsistency({ triage: 'orange', height: 6, dbh: 200, checkedItems: [pit] });
+  assertEqual('Orange with Tree pit passes', orangePit.ok, true, failures);
+  const yellowNoPit = checkForm2TickConsistency({ triage: 'Yellow', height: 6, dbh: 200, checkedItems: [] });
+  assertEqual('Yellow without Tree pit not flagged', yellowNoPit.ok, true, failures);
+  const tallNoLarge = checkForm2TickConsistency({ triage: 'Yellow', height: 9, dbh: 200, checkedItems: [] });
+  assertEqual('height 9 without Large Tree fails (>= 9)', tallNoLarge.ok, false, failures);
+  assertEqual('height >= 9 without Large Tree message', tallNoLarge.issues.join('|'), '樹高 ≥ 9 m 或總胸徑 ≥ 500 mm，但未剔 Large Tree', failures);
+  const dbhNoLarge = checkForm2TickConsistency({ triage: 'Yellow', height: 5, dbh: 500, checkedItems: [] });
+  assertEqual('DBH 500 without Large Tree fails', dbhNoLarge.ok, false, failures);
+  const tallLarge = checkForm2TickConsistency({ triage: 'Yellow', height: '12', dbh: '390', checkedItems: [large] });
+  assertEqual('height >= 9 with Large Tree passes', tallLarge.ok, true, failures);
+  const smallLarge = checkForm2TickConsistency({ triage: 'Yellow', height: 5, dbh: 200, checkedItems: [large, pit] });
+  assertEqual('small tree with Large Tree / Tree pit not reverse-flagged', smallLarge.ok, true, failures);
+  const bothFail = checkForm2TickConsistency({ triage: 'Orange', height: 10, dbh: 100, checkedItems: [] });
+  assertEqual('Orange tall tree missing both ticks', bothFail.issues.length, 2, failures);
+
+  const be507 = '/workspace/f2cmp/BE-T0507.pdf';
+  if (existsSync(be507)) {
+    const b = await extractForm2Metrics(pdfjsLib, new Uint8Array(readFileSync(be507)), 'BE-T0507.pdf');
+    assertEqual('BE-T0507 treeId', b.treeId, 'BE-T0507', failures);
+    assertEqual('BE-T0507 triage', b.triage, 'Yellow', failures);
+    assertEqual('BE-T0507 mitigation rows extracted', (b.mitigations || []).length, 3, failures);
+    const bScope = compareAssessmentCheckedScope(b, b);
+    assertEqual('BE-T0507 identical mitigation rows show one', bScope.mitigations.rows.length, 1, failures);
+    assertEqual('BE-T0507 compare target columns', bScope.targets.columns.some((c) => c.key === 'remove' || c.key === 'restrict'), false, failures);
+    const bc = checkForm2TickConsistency(b);
+    assertEqual('BE-T0507 tick check passes', bc.ok, true, failures);
+    assertEqual('BE-T0507 Large Tree extracted', bc.largeTreeTicked, true, failures);
+    assertEqual('BE-T0507 Tree pit not ticked', bc.treePitTicked, false, failures);
+    assertEqual('BE-T0507 orange rule not applicable', bc.rules[0].applies, false, failures);
+    assertEqual('BE-T0507 large rule applies and passes', bc.rules[1].applies && bc.rules[1].pass, true, failures);
+  }
+  const ftaTick = checkForm2TickConsistency(result);
+  assertEqual('FTA-T0012 Tree pit extracted', ftaTick.treePitTicked, true, failures);
+  assertEqual('FTA-T0012 Large Tree extracted', ftaTick.largeTreeTicked, true, failures);
+  assertEqual('FTA-T0012 tick check passes', ftaTick.ok, true, failures);
+
+  assertIncludes('index imports tick check', indexHtml, 'checkForm2TickConsistency', failures);
+  assertIncludes('index shows tick check heading', indexHtml, '勾選一致性檢查', failures);
 
   assertIncludes('index dual old zone', indexHtml, 'id="flOldZone"', failures);
   assertIncludes('index dual new zone', indexHtml, 'id="flNewZone"', failures);
